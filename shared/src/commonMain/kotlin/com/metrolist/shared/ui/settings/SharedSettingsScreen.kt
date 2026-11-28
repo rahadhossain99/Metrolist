@@ -18,6 +18,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -617,6 +625,11 @@ private fun SettingsHomeList(
             )
         }
         if (query.isBlank()) {
+            item("owner_banner") {
+                ShimmerOwnerBanner(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
             registry.rootGroups.filter { it.pages.isNotEmpty() }.forEach { group ->
                 item(group.title) {
                     SettingsRootGroup(group, registry, customPageIcons, onPageSelected)
@@ -637,6 +650,51 @@ private fun SettingsHomeList(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ShimmerOwnerBanner(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "ownerShimmer")
+    val shimmerX by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+        label = "shimmerOffset",
+    )
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val highlight = Color.White
+    val shimmerBrush =
+        Brush.linearGradient(
+            colors = listOf(primary, tertiary, highlight, tertiary, primary),
+            start = Offset(shimmerX, 0f),
+            end = Offset(shimmerX + 260f, 120f),
+        )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "রাহাত হোসেন",
+                style =
+                    MaterialTheme.typography.headlineSmall.copy(
+                        brush = shimmerBrush,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
