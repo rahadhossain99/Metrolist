@@ -1,0 +1,70 @@
+name: Build Aura Music Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build & Publish Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Prepare CI Gradle
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: custom-android-izzy
+          persist-configuration-cache: 'false'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Generate release signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/aura-release.jks" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias aura-music \
+            -storepass auramusic123 \
+            -keypass auramusic123 \
+            -dname "CN=Rahat Hossain, O=Aura Music, C=BD"
+
+      - name: Build signed release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/aura-release.jks
+          KEYSTORE_PASSWORD: auramusic123
+          KEY_ALIAS: aura-music
+          KEY_PASSWORD: auramusic123
+        run: |
+          ./gradlew :androidApp:assembleIzzy \
+            --no-daemon \
+            --no-configuration-cache \
+            -x :androidApp:lintVitalIzzy \
+            -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
+      - name: Collect APK files
+        run: |
+          mkdir -p release-apks
+          find androidApp/build/outputs/apk/izzy -name "*.apk" -exec cp {} release-apks/ \;
+          ls -la release-apks/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" release-apks/*.apk \
+            --title "Aura Music $TAG" \
+            --notes "Custom Material Design release by Rahat Hossain (রাহাত হোসেন)." \
+            --repo "${{ github.repository }}"
