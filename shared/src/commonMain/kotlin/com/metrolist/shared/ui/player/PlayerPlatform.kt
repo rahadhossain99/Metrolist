@@ -105,7 +105,9 @@ interface PlayerPlatform {
 
     @Composable
     fun lyricsShareAction(viewModel: PlayerViewModel): ((String) -> Unit)? = null
-
+    @Composable
+    fun LyricsReelRecorderOverlay(viewModel: PlayerViewModel) {}
+    
     @Composable
     fun LyricsMenu(
         viewModel: PlayerViewModel,
