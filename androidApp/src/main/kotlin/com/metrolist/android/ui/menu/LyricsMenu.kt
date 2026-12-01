@@ -7,6 +7,8 @@
 
 package com.metrolist.android.ui.menu
 
+import com.metrolist.android.reelrecorder.ReelCamIcon
+import com.metrolist.android.reelrecorder.ReelRecorderBus
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -251,6 +253,21 @@ fun LyricsMenu(
                 Material3MenuGroup(
                     items =
                         listOfNotNull(
+                            Material3MenuItemData(
+                                title = { Text("Lyric Reel Recorder") },
+                                description = { Text("${ReelRecorderBus.selectedTemplate.value.displayName} • 9:16 Video") },
+                                cardColors = menuCardColors,
+                                icon = {
+                                    Icon(
+                                        imageVector = ReelCamIcon,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    ReelRecorderBus.openStudio()
+                                    onDismiss()
+                                },
+                            ),
                             Material3MenuItemData(
                                 title = { Text(stringResource(Res.string.ai_translation_for_track)) },
                                 cardColors = menuCardColors,
