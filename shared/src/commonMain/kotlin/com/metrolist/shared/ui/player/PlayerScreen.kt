@@ -1415,7 +1415,8 @@ fun PlayerScreen(
                                     modifier = Modifier.weight(1f),
                                 ) { showLyrics ->
                                     if (showLyrics) {
-                                        LyricsViewWithPosition(
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            LyricsViewWithPosition(
                                             viewModel = viewModel,
                                             lyrics = uiState.lyrics,
                                             songwriters = uiState.lyricsSongwriters,
@@ -1428,6 +1429,8 @@ fun PlayerScreen(
                                             isCasting = castState.isConnected,
                                             isBuffering = castState.isBuffering,
                                         )
+                                        LocalPlayerPlatform.current.LyricsReelRecorderOverlay(viewModel = viewModel)
+                                        }
                                     } else {
                                         Column(
                                             modifier = Modifier.fillMaxSize(),
