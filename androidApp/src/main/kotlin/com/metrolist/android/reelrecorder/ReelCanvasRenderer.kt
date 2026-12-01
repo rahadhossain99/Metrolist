@@ -129,118 +129,128 @@ class ReelCanvasRenderer {
         progress: Float,
     ) {
         val p = song.palette
+        val light = song.isLightTheme
         val w = VIDEO_WIDTH.toFloat()
         val h = VIDEO_HEIGHT.toFloat()
 
-        // Rich ambient gradient background
+        // Background adapts cleanly to Light or Dark Material 3 theme
         bgPaint.shader =
-            LinearGradient(0f, 0f, w * 0.35f, h, intArrayOf(p.bgTop, p.bgBottom, Color.rgb(6, 7, 10)), floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP)
+            if (light) {
+                LinearGradient(0f, 0f, w * 0.35f, h, intArrayOf(Color.WHITE, p.pastelBgTop, p.pastelBgBottom), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            } else {
+                LinearGradient(0f, 0f, w * 0.35f, h, intArrayOf(p.bgTop, p.bgBottom, Color.rgb(6, 7, 10)), floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP)
+            }
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        // Soft glowing ambient orb behind artwork
+        // Soft ambient orb behind artwork
         bgPaint.shader =
             RadialGradient(
                 w * 0.5f,
-                470f,
+                if (song.showLyrics) 470f else 720f,
                 560f,
-                intArrayOf(withAlpha(p.primary, 130), withAlpha(p.primary, 28), Color.TRANSPARENT),
+                intArrayOf(withAlpha(p.primary, if (light) 48 else 130), withAlpha(p.primary, if (light) 14 else 28), Color.TRANSPARENT),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP,
             )
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         bgPaint.shader = null
 
-        // Rotating vinyl disc peeking out on the right side of the cover
-        val coverSize = 440f
-        val coverLeft = 220f
-        val coverTop = 210f
-        val vinylCenterX = coverLeft + coverSize - 24f
-        val vinylCenterY = coverTop + coverSize / 2f
-        val vinylRadius = 198f
+        val primaryText = if (light) p.onLight else Color.WHITE
+        val secondaryText = if (light) Color.argb(175, 30, 32, 38) else Color.argb(190, 255, 255, 255)
+        val inactiveLyric = if (light) Color.argb(95, 28, 30, 36) else Color.argb(115, 255, 255, 255)
+        val waveColor = if (light) p.primary else p.accent
+        val trackColor = if (light) Color.argb(42, 24, 26, 32) else Color.argb(55, 255, 255, 255)
 
-        canvas.save()
-        canvas.rotate((elapsedSec * 28f) % 360f, vinylCenterX, vinylCenterY)
-        shapePaint.shader =
-            RadialGradient(
-                vinylCenterX,
-                vinylCenterY,
-                vinylRadius,
-                intArrayOf(Color.rgb(34, 34, 38), Color.rgb(12, 12, 15), Color.rgb(24, 24, 28), Color.rgb(10, 10, 12)),
-                floatArrayOf(0f, 0.45f, 0.78f, 1f),
-                Shader.TileMode.CLAMP,
+        val titleY: Float
+        if (song.showCover) {
+            val coverSize = if (song.showLyrics) 440f else 540f
+            val coverLeft = if (song.showLyrics) 220f else 180f
+            val coverTop = if (song.showLyrics) 210f else 420f
+            val vinylCenterX = coverLeft + coverSize - 24f
+            val vinylCenterY = coverTop + coverSize / 2f
+            val vinylRadius = coverSize * 0.45f
+
+            canvas.save()
+            canvas.rotate((elapsedSec * 28f) % 360f, vinylCenterX, vinylCenterY)
+            shapePaint.shader =
+                RadialGradient(
+                    vinylCenterX,
+                    vinylCenterY,
+                    vinylRadius,
+                    intArrayOf(Color.rgb(38, 38, 42), Color.rgb(14, 14, 18), Color.rgb(28, 28, 34), Color.rgb(12, 12, 14)),
+                    floatArrayOf(0f, 0.45f, 0.78f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            canvas.drawCircle(vinylCenterX, vinylCenterY, vinylRadius, shapePaint)
+            shapePaint.shader = null
+
+            strokePaint.strokeWidth = 2f
+            strokePaint.color = Color.argb(42, 255, 255, 255)
+            for (f in listOf(0.53f, 0.67f, 0.80f, 0.91f)) {
+                canvas.drawCircle(vinylCenterX, vinylCenterY, vinylRadius * f, strokePaint)
+            }
+            strokePaint.strokeWidth = 18f
+            strokePaint.color = Color.argb(28, 255, 255, 255)
+            val sheenR = vinylRadius * 0.76f
+            canvas.drawArc(
+                RectF(vinylCenterX - sheenR, vinylCenterY - sheenR, vinylCenterX + sheenR, vinylCenterY + sheenR),
+                -42f,
+                64f,
+                false,
+                strokePaint,
             )
-        canvas.drawCircle(vinylCenterX, vinylCenterY, vinylRadius, shapePaint)
-        shapePaint.shader = null
+            shapePaint.color = p.primary
+            canvas.drawCircle(vinylCenterX, vinylCenterY, vinylRadius * 0.32f, shapePaint)
+            shapePaint.color = Color.rgb(16, 16, 18)
+            canvas.drawCircle(vinylCenterX, vinylCenterY, vinylRadius * 0.08f, shapePaint)
+            canvas.restore()
 
-        // Subtle vinyl grooves
-        strokePaint.strokeWidth = 2f
-        strokePaint.color = Color.argb(38, 255, 255, 255)
-        for (r in listOf(105f, 132f, 158f, 180f)) {
-            canvas.drawCircle(vinylCenterX, vinylCenterY, r, strokePaint)
+            shapePaint.color = Color.argb(if (light) 44 else 120, 0, 0, 0)
+            canvas.drawRoundRect(
+                RectF(coverLeft + 10f, coverTop + 22f, coverLeft + coverSize + 10f, coverTop + coverSize + 22f),
+                40f,
+                40f,
+                shapePaint,
+            )
+            drawRoundedArtwork(canvas, song.albumArt, RectF(coverLeft, coverTop, coverLeft + coverSize, coverTop + coverSize), 38f, p.primary)
+            titleY = coverTop + coverSize + 98f
+        } else {
+            titleY = if (song.showLyrics) 260f else 880f
         }
-        // Gloss sheen arc
-        strokePaint.strokeWidth = 18f
-        strokePaint.color = Color.argb(26, 255, 255, 255)
-        canvas.drawArc(
-            RectF(vinylCenterX - 150f, vinylCenterY - 150f, vinylCenterX + 150f, vinylCenterY + 150f),
-            -42f,
-            64f,
-            false,
-            strokePaint,
-        )
-        // Center vinyl label
-        shapePaint.color = p.primary
-        canvas.drawCircle(vinylCenterX, vinylCenterY, 64f, shapePaint)
-        shapePaint.color = Color.rgb(16, 16, 18)
-        canvas.drawCircle(vinylCenterX, vinylCenterY, 16f, shapePaint)
-        canvas.restore()
 
-        // Cover soft drop shadow
-        shapePaint.color = Color.argb(120, 0, 0, 0)
-        canvas.drawRoundRect(
-            RectF(coverLeft + 10f, coverTop + 22f, coverLeft + coverSize + 10f, coverTop + coverSize + 22f),
-            40f,
-            40f,
-            shapePaint,
-        )
-        // Rounded square album cover
-        drawRoundedArtwork(canvas, song.albumArt, RectF(coverLeft, coverTop, coverLeft + coverSize, coverTop + coverSize), 38f, p.primary)
-
-        // Title & artist
-        titlePaint.color = Color.WHITE
+        titlePaint.color = primaryText
         titlePaint.textSize = 54f
         titlePaint.textAlign = Paint.Align.CENTER
         val titleText = TextUtils.ellipsize(song.title, titlePaint, w - 160f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(titleText, w / 2f, 748f, titlePaint)
+        canvas.drawText(titleText, w / 2f, titleY, titlePaint)
 
-        subtitlePaint.color = Color.argb(190, 255, 255, 255)
+        subtitlePaint.color = secondaryText
         subtitlePaint.textSize = 36f
         subtitlePaint.textAlign = Paint.Align.CENTER
         val artistText = TextUtils.ellipsize(song.artist, subtitlePaint, w - 180f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(artistText, w / 2f, 804f, subtitlePaint)
+        canvas.drawText(artistText, w / 2f, titleY + 56f, subtitlePaint)
 
-        // Glowing scrolling lyrics
-        if (song.lyrics.isNotEmpty()) {
+        if (song.showLyrics && song.lyrics.isNotEmpty()) {
+            val clipTop = titleY + 115f
             drawScrollingLyrics(
                 canvas = canvas,
                 lyrics = song.lyrics,
-                centerY = 1230f,
-                clipTop = 875f,
+                centerY = (clipTop + 1615f) / 2f,
+                clipTop = clipTop,
                 clipBottom = 1615f,
                 left = 100f,
                 maxWidth = w - 200f,
                 alignment = Layout.Alignment.ALIGN_CENTER,
-                activeColor = Color.WHITE,
-                inactiveColor = Color.argb(115, 255, 255, 255),
-                glowColor = withAlpha(p.accent, 150),
+                activeColor = primaryText,
+                inactiveColor = inactiveLyric,
+                glowColor = if (light) null else withAlpha(p.accent, 145),
                 activeSize = 54f,
                 inactiveSize = 42f,
             )
-        } else {
-            drawNoLyricsFallback(canvas, w / 2f, 1220f, Color.argb(140, 255, 255, 255))
+        } else if (song.showLyrics) {
+            drawNoLyricsFallback(canvas, w / 2f, 1220f, secondaryText)
         }
 
-        // Reactive audio waveform bars at bottom
         drawWaveformBars(
             canvas = canvas,
             centerX = w / 2f,
@@ -251,9 +261,9 @@ class ReelCanvasRenderer {
             maxHeight = 86f,
             elapsedSec = elapsedSec,
             amplitude = amplitude,
-            color = p.accent,
+            color = waveColor,
         )
-        drawThinProgressBar(canvas, 140f, 1825f, w - 280f, 6f, progress, p.accent, Color.argb(55, 255, 255, 255))
+        drawThinProgressBar(canvas, 140f, 1825f, w - 280f, 6f, progress, waveColor, trackColor)
     }
 
     private fun drawEditorialPolaroid(
@@ -264,87 +274,108 @@ class ReelCanvasRenderer {
         progress: Float,
     ) {
         val p = song.palette
+        val light = song.isLightTheme
         val w = VIDEO_WIDTH.toFloat()
         val h = VIDEO_HEIGHT.toFloat()
 
-        // Warm pastel editorial background
-        bgPaint.shader = LinearGradient(0f, 0f, w, h, p.pastelBgTop, p.pastelBgBottom, Shader.TileMode.CLAMP)
+        bgPaint.shader =
+            if (light) {
+                LinearGradient(0f, 0f, w, h, Color.rgb(252, 251, 249), p.pastelBgBottom, Shader.TileMode.CLAMP)
+            } else {
+                LinearGradient(0f, 0f, w, h, p.bgTop, p.bgBottom, Shader.TileMode.CLAMP)
+            }
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         bgPaint.shader = null
 
-        // Subtle paper grain dots
-        shapePaint.color = Color.argb(16, 40, 35, 30)
+        shapePaint.color = if (light) Color.argb(16, 40, 35, 30) else Color.argb(20, 255, 255, 255)
         for (i in 0 until 90) {
             val gx = ((i * 197 + 43) % VIDEO_WIDTH).toFloat()
             val gy = ((i * 353 + 89) % VIDEO_HEIGHT).toFloat()
             canvas.drawCircle(gx, gy, if (i % 3 == 0) 2.2f else 1.4f, shapePaint)
         }
 
-        // Tilted Polaroid frame
-        val frameW = 620f
-        val frameH = 740f
-        val frameLeft = (w - frameW) / 2f
-        val frameTop = 175f
+        val primaryText = if (light) p.onLight else Color.WHITE
+        val inactiveLyric = if (light) Color.argb(95, 28, 28, 34) else Color.argb(110, 255, 255, 255)
+        val barColor = if (light) p.primary else p.accent
+        val trackColor = if (light) Color.argb(42, 24, 24, 28) else Color.argb(50, 255, 255, 255)
 
-        canvas.save()
-        canvas.rotate(-2.8f, w / 2f, frameTop + frameH / 2f)
+        val lyricsTop: Float
+        if (song.showCover) {
+            val frameW = if (song.showLyrics) 620f else 700f
+            val frameH = if (song.showLyrics) 740f else 840f
+            val frameLeft = (w - frameW) / 2f
+            val frameTop = if (song.showLyrics) 175f else 420f
 
-        // Soft Polaroid shadow
-        shapePaint.color = Color.argb(42, 20, 18, 16)
-        canvas.drawRoundRect(
-            RectF(frameLeft + 14f, frameTop + 26f, frameLeft + frameW + 14f, frameTop + frameH + 26f),
-            18f,
-            18f,
-            shapePaint,
-        )
-        // White Polaroid card
-        shapePaint.color = Color.rgb(252, 251, 248)
-        canvas.drawRoundRect(
-            RectF(frameLeft, frameTop, frameLeft + frameW, frameTop + frameH),
-            14f,
-            14f,
-            shapePaint,
-        )
+            canvas.save()
+            canvas.rotate(-2.6f, w / 2f, frameTop + frameH / 2f)
 
-        // Album photo inside Polaroid
-        val photoMargin = 38f
-        val photoSize = frameW - photoMargin * 2f
-        drawRoundedArtwork(
-            canvas,
-            song.albumArt,
-            RectF(frameLeft + photoMargin, frameTop + photoMargin, frameLeft + photoMargin + photoSize, frameTop + photoMargin + photoSize),
-            8f,
-            p.primary,
-        )
+            shapePaint.color = Color.argb(if (light) 42 else 110, 15, 15, 20)
+            canvas.drawRoundRect(
+                RectF(frameLeft + 14f, frameTop + 26f, frameLeft + frameW + 14f, frameTop + frameH + 26f),
+                18f,
+                18f,
+                shapePaint,
+            )
+            shapePaint.color = if (light) Color.rgb(255, 255, 255) else Color.rgb(28, 30, 36)
+            canvas.drawRoundRect(
+                RectF(frameLeft, frameTop, frameLeft + frameW, frameTop + frameH),
+                16f,
+                16f,
+                shapePaint,
+            )
 
-        // Title & artist in Polaroid bottom margin
-        titlePaint.color = p.onLight
-        titlePaint.textSize = 40f
-        titlePaint.textAlign = Paint.Align.CENTER
-        val titleText = TextUtils.ellipsize(song.title, titlePaint, photoSize - 16f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(titleText, w / 2f, frameTop + photoMargin + photoSize + 64f, titlePaint)
+            val photoMargin = 38f
+            val photoSize = frameW - photoMargin * 2f
+            drawRoundedArtwork(
+                canvas,
+                song.albumArt,
+                RectF(frameLeft + photoMargin, frameTop + photoMargin, frameLeft + photoMargin + photoSize, frameTop + photoMargin + photoSize),
+                10f,
+                p.primary,
+            )
 
-        subtitlePaint.color = Color.argb(165, 36, 36, 42)
-        subtitlePaint.textSize = 28f
-        subtitlePaint.textAlign = Paint.Align.CENTER
-        val artistText = TextUtils.ellipsize(song.artist, subtitlePaint, photoSize - 16f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(artistText, w / 2f, frameTop + photoMargin + photoSize + 108f, subtitlePaint)
+            titlePaint.color = primaryText
+            titlePaint.textSize = 40f
+            titlePaint.textAlign = Paint.Align.CENTER
+            val titleText = TextUtils.ellipsize(song.title, titlePaint, photoSize - 16f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(titleText, w / 2f, frameTop + photoMargin + photoSize + 64f, titlePaint)
 
-        canvas.restore()
+            subtitlePaint.color = if (light) Color.argb(165, 36, 36, 42) else Color.argb(185, 255, 255, 255)
+            subtitlePaint.textSize = 28f
+            subtitlePaint.textAlign = Paint.Align.CENTER
+            val artistText = TextUtils.ellipsize(song.artist, subtitlePaint, photoSize - 16f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(artistText, w / 2f, frameTop + photoMargin + photoSize + 108f, subtitlePaint)
 
-        // Centered high-contrast scrolling lyrics
-        if (song.lyrics.isNotEmpty()) {
+            canvas.restore()
+            lyricsTop = frameTop + frameH + 70f
+        } else {
+            val headerY = if (song.showLyrics) 260f else 880f
+            titlePaint.color = primaryText
+            titlePaint.textSize = 54f
+            titlePaint.textAlign = Paint.Align.CENTER
+            val titleText = TextUtils.ellipsize(song.title, titlePaint, w - 160f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(titleText, w / 2f, headerY, titlePaint)
+
+            subtitlePaint.color = if (light) Color.argb(165, 36, 36, 42) else Color.argb(185, 255, 255, 255)
+            subtitlePaint.textSize = 34f
+            subtitlePaint.textAlign = Paint.Align.CENTER
+            val artistText = TextUtils.ellipsize(song.artist, subtitlePaint, w - 180f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(artistText, w / 2f, headerY + 54f, subtitlePaint)
+            lyricsTop = headerY + 120f
+        }
+
+        if (song.showLyrics && song.lyrics.isNotEmpty()) {
             drawScrollingLyrics(
                 canvas = canvas,
                 lyrics = song.lyrics,
-                centerY = 1340f,
-                clipTop = 985f,
+                centerY = (lyricsTop + 1715f) / 2f,
+                clipTop = lyricsTop,
                 clipBottom = 1715f,
                 left = 100f,
                 maxWidth = w - 200f,
                 alignment = Layout.Alignment.ALIGN_CENTER,
-                activeColor = p.onLight,
-                inactiveColor = Color.argb(95, 28, 28, 34),
+                activeColor = primaryText,
+                inactiveColor = inactiveLyric,
                 glowColor = null,
                 activeSize = 52f,
                 inactiveSize = 40f,
@@ -353,19 +384,18 @@ class ReelCanvasRenderer {
             drawWaveformBars(
                 canvas = canvas,
                 centerX = w / 2f,
-                centerY = 1360f,
+                centerY = 1560f,
                 barCount = 22,
                 barWidth = 10f,
                 barGap = 14f,
-                maxHeight = 90f,
+                maxHeight = 84f,
                 elapsedSec = elapsedSec,
                 amplitude = amplitude,
-                color = p.primary,
+                color = barColor,
             )
         }
 
-        // Minimal thin progress bar at bottom
-        drawThinProgressBar(canvas, 160f, 1805f, w - 320f, 6f, progress, p.onLight, Color.argb(42, 24, 24, 28))
+        drawThinProgressBar(canvas, 160f, 1805f, w - 320f, 6f, progress, barColor, trackColor)
     }
 
     private fun drawCinematicGlass(
@@ -376,63 +406,90 @@ class ReelCanvasRenderer {
         progress: Float,
     ) {
         val p = song.palette
+        val light = song.isLightTheme
         val w = VIDEO_WIDTH.toFloat()
         val h = VIDEO_HEIGHT.toFloat()
 
-        // Deep dark tinted base
-        bgPaint.shader = LinearGradient(0f, 0f, 0f, h, p.bgTop, Color.rgb(8, 10, 14), Shader.TileMode.CLAMP)
+        val baseBottomColor = if (light) p.pastelBgBottom else Color.rgb(8, 10, 14)
+        val baseTopColor = if (light) Color.WHITE else p.bgTop
+        bgPaint.shader = LinearGradient(0f, 0f, 0f, h, baseTopColor, baseBottomColor, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         bgPaint.shader = null
 
-        // Enlarged album artwork feathered into the dark gradient at top
-        val artH = 880f
-        if (song.albumArt != null) {
-            drawCenterCropBitmap(canvas, song.albumArt, RectF(0f, 0f, w, artH))
-        }
-        // Soft feather scrim over artwork
-        bgPaint.shader =
-            LinearGradient(
-                0f,
-                0f,
-                0f,
-                artH + 40f,
-                intArrayOf(Color.argb(70, 0, 0, 0), Color.argb(120, Color.red(p.bgTop), Color.green(p.bgTop), Color.blue(p.bgTop)), Color.rgb(10, 12, 17)),
-                floatArrayOf(0f, 0.58f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        canvas.drawRect(0f, 0f, w, artH + 40f, bgPaint)
-        bgPaint.shader = null
+        val primaryText = if (light) p.onLight else Color.WHITE
+        val secondaryText = if (light) Color.argb(175, 32, 34, 42) else Color.argb(190, 255, 255, 255)
+        val inactiveLyric = if (light) Color.argb(95, 28, 30, 38) else Color.argb(105, 255, 255, 255)
+        val accentColor = if (light) p.primary else p.accent
+        val trackColor = if (light) Color.argb(42, 24, 26, 32) else Color.argb(50, 255, 255, 255)
 
-        // Frosted glassmorphism pill card in middle
+        val cardTop =
+            if (song.showCover) {
+                val artH = if (song.showLyrics) 860f else 1120f
+                if (song.albumArt != null) {
+                    drawCenterCropBitmap(canvas, song.albumArt, RectF(0f, 0f, w, artH))
+                }
+                bgPaint.shader =
+                    if (light) {
+                        LinearGradient(
+                            0f,
+                            0f,
+                            0f,
+                            artH + 40f,
+                            intArrayOf(Color.argb(24, 255, 255, 255), Color.argb(160, Color.red(p.pastelBgTop), Color.green(p.pastelBgTop), Color.blue(p.pastelBgTop)), p.pastelBgTop),
+                            floatArrayOf(0f, 0.62f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                    } else {
+                        LinearGradient(
+                            0f,
+                            0f,
+                            0f,
+                            artH + 40f,
+                            intArrayOf(Color.argb(70, 0, 0, 0), Color.argb(120, Color.red(p.bgTop), Color.green(p.bgTop), Color.blue(p.bgTop)), Color.rgb(10, 12, 17)),
+                            floatArrayOf(0f, 0.58f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                canvas.drawRect(0f, 0f, w, artH + 40f, bgPaint)
+                bgPaint.shader = null
+                if (song.showLyrics) 740f else 1040f
+            } else {
+                if (song.showLyrics) 180f else 820f
+            }
+
+        // Frosted glassmorphism pill card
         val cardLeft = 72f
-        val cardTop = 760f
         val cardW = w - 144f
         val cardH = 192f
         val cardRect = RectF(cardLeft, cardTop, cardLeft + cardW, cardTop + cardH)
 
-        shapePaint.color = Color.argb(155, 22, 26, 34)
+        shapePaint.color = if (light) Color.argb(215, 255, 255, 255) else Color.argb(155, 22, 26, 34)
         canvas.drawRoundRect(cardRect, 48f, 48f, shapePaint)
         strokePaint.strokeWidth = 2.5f
-        strokePaint.color = Color.argb(65, 255, 255, 255)
+        strokePaint.color = if (light) Color.argb(45, 20, 22, 28) else Color.argb(65, 255, 255, 255)
         canvas.drawRoundRect(cardRect, 48f, 48f, strokePaint)
 
-        // Mini rounded thumbnail inside glass card
-        drawRoundedArtwork(canvas, song.albumArt, RectF(cardLeft + 26f, cardTop + 26f, cardLeft + 166f, cardTop + 166f), 28f, p.primary)
+        val textStart =
+            if (song.showCover) {
+                drawRoundedArtwork(canvas, song.albumArt, RectF(cardLeft + 26f, cardTop + 26f, cardLeft + 166f, cardTop + 166f), 28f, p.primary)
+                cardLeft + 194f
+            } else {
+                cardLeft + 40f
+            }
 
-        // Title & artist inside glass card
-        titlePaint.color = Color.WHITE
+        titlePaint.color = primaryText
         titlePaint.textSize = 40f
         titlePaint.textAlign = Paint.Align.LEFT
-        val glassTitle = TextUtils.ellipsize(song.title, titlePaint, cardW - 340f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(glassTitle, cardLeft + 194f, cardTop + 88f, titlePaint)
+        val maxTextW = (cardLeft + cardW - 150f) - textStart
+        val glassTitle = TextUtils.ellipsize(song.title, titlePaint, maxTextW, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(glassTitle, textStart, cardTop + 88f, titlePaint)
 
-        subtitlePaint.color = Color.argb(190, 255, 255, 255)
+        subtitlePaint.color = secondaryText
         subtitlePaint.textSize = 30f
         subtitlePaint.textAlign = Paint.Align.LEFT
-        val glassArtist = TextUtils.ellipsize(song.artist, subtitlePaint, cardW - 340f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(glassArtist, cardLeft + 194f, cardTop + 136f, subtitlePaint)
+        val glassArtist = TextUtils.ellipsize(song.artist, subtitlePaint, maxTextW, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(glassArtist, textStart, cardTop + 136f, subtitlePaint)
 
-        // Animated mini equalizer bars on right side of glass card
         drawWaveformBars(
             canvas = canvas,
             centerX = cardLeft + cardW - 84f,
@@ -443,31 +500,31 @@ class ReelCanvasRenderer {
             maxHeight = 68f,
             elapsedSec = elapsedSec,
             amplitude = amplitude,
-            color = p.accent,
+            color = accentColor,
         )
 
-        // Bold left-aligned kinetic scrolling lyrics in lower half
-        if (song.lyrics.isNotEmpty()) {
+        if (song.showLyrics && song.lyrics.isNotEmpty()) {
+            val clipTop = cardTop + cardH + 56f
             drawScrollingLyrics(
                 canvas = canvas,
                 lyrics = song.lyrics,
-                centerY = 1360f,
-                clipTop = 1010f,
+                centerY = (clipTop + 1775f) / 2f,
+                clipTop = clipTop,
                 clipBottom = 1775f,
                 left = 86f,
                 maxWidth = w - 172f,
                 alignment = Layout.Alignment.ALIGN_NORMAL,
-                activeColor = Color.WHITE,
-                inactiveColor = Color.argb(105, 255, 255, 255),
-                glowColor = withAlpha(p.accent, 120),
+                activeColor = primaryText,
+                inactiveColor = inactiveLyric,
+                glowColor = if (light) null else withAlpha(p.accent, 115),
                 activeSize = 60f,
                 inactiveSize = 44f,
             )
-        } else {
-            drawNoLyricsFallback(canvas, w / 2f, 1380f, Color.argb(140, 255, 255, 255))
+        } else if (song.showLyrics) {
+            drawNoLyricsFallback(canvas, w / 2f, 1380f, secondaryText)
         }
 
-        drawThinProgressBar(canvas, 86f, 1830f, w - 172f, 6f, progress, p.accent, Color.argb(50, 255, 255, 255))
+        drawThinProgressBar(canvas, 86f, 1830f, w - 172f, 6f, progress, accentColor, trackColor)
     }
 
     private fun drawMinimalLyrics(
@@ -478,33 +535,48 @@ class ReelCanvasRenderer {
         progress: Float,
     ) {
         val p = song.palette
+        val light = song.isLightTheme
         val w = VIDEO_WIDTH.toFloat()
         val h = VIDEO_HEIGHT.toFloat()
 
-        // Clean Material You tonal background
-        bgPaint.shader = LinearGradient(0f, 0f, 0f, h, p.bgTop, p.bgBottom, Shader.TileMode.CLAMP)
+        bgPaint.shader =
+            if (light) {
+                LinearGradient(0f, 0f, 0f, h, Color.WHITE, p.pastelBgBottom, Shader.TileMode.CLAMP)
+            } else {
+                LinearGradient(0f, 0f, 0f, h, p.bgTop, p.bgBottom, Shader.TileMode.CLAMP)
+            }
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         bgPaint.shader = null
 
-        // Compact Material You album header near top
+        val primaryText = if (light) p.onLight else Color.WHITE
+        val secondaryText = if (light) Color.argb(175, 32, 34, 42) else Color.argb(185, 255, 255, 255)
+        val inactiveLyric = if (light) Color.argb(90, 28, 30, 38) else Color.argb(100, 255, 255, 255)
+        val barColor = if (light) p.primary else Color.WHITE
+        val trackColor = if (light) Color.argb(42, 24, 26, 32) else Color.argb(55, 255, 255, 255)
+
         val headerTop = 155f
         val thumbSize = 116f
-        drawRoundedArtwork(canvas, song.albumArt, RectF(92f, headerTop, 92f + thumbSize, headerTop + thumbSize), 26f, p.primary)
+        val textLeft =
+            if (song.showCover) {
+                drawRoundedArtwork(canvas, song.albumArt, RectF(92f, headerTop, 92f + thumbSize, headerTop + thumbSize), 26f, p.primary)
+                236f
+            } else {
+                92f
+            }
 
-        titlePaint.color = Color.WHITE
+        titlePaint.color = primaryText
         titlePaint.textSize = 42f
         titlePaint.textAlign = Paint.Align.LEFT
-        val minTitle = TextUtils.ellipsize(song.title, titlePaint, w - 320f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(minTitle, 236f, headerTop + 52f, titlePaint)
+        val minTitle = TextUtils.ellipsize(song.title, titlePaint, w - textLeft - 92f, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(minTitle, textLeft, headerTop + 52f, titlePaint)
 
-        subtitlePaint.color = Color.argb(185, 255, 255, 255)
+        subtitlePaint.color = secondaryText
         subtitlePaint.textSize = 31f
         subtitlePaint.textAlign = Paint.Align.LEFT
-        val minArtist = TextUtils.ellipsize(song.artist, subtitlePaint, w - 320f, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(minArtist, 236f, headerTop + 98f, subtitlePaint)
+        val minArtist = TextUtils.ellipsize(song.artist, subtitlePaint, w - textLeft - 92f, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(minArtist, textLeft, headerTop + 98f, subtitlePaint)
 
-        // Generous distraction-free scrolling lyrics
-        if (song.lyrics.isNotEmpty()) {
+        if (song.showLyrics && song.lyrics.isNotEmpty()) {
             drawScrollingLyrics(
                 canvas = canvas,
                 lyrics = song.lyrics,
@@ -514,8 +586,8 @@ class ReelCanvasRenderer {
                 left = 92f,
                 maxWidth = w - 184f,
                 alignment = Layout.Alignment.ALIGN_NORMAL,
-                activeColor = Color.WHITE,
-                inactiveColor = Color.argb(100, 255, 255, 255),
+                activeColor = primaryText,
+                inactiveColor = inactiveLyric,
                 glowColor = null,
                 activeSize = 62f,
                 inactiveSize = 46f,
@@ -531,11 +603,11 @@ class ReelCanvasRenderer {
                 maxHeight = 100f,
                 elapsedSec = elapsedSec,
                 amplitude = amplitude,
-                color = p.accent,
+                color = if (light) p.primary else p.accent,
             )
         }
 
-        drawThinProgressBar(canvas, 92f, 1815f, w - 184f, 6f, progress, Color.WHITE, Color.argb(55, 255, 255, 255))
+        drawThinProgressBar(canvas, 92f, 1815f, w - 184f, 6f, progress, barColor, trackColor)
     }
 
     private fun drawScrollingLyrics(
