@@ -31,6 +31,10 @@ sealed interface ReelRecorderState {
         val elapsedMs: Long,
     ) : ReelRecorderState
 
+    data class Paused(
+        val elapsedMs: Long,
+    ) : ReelRecorderState
+
     data object Finalizing : ReelRecorderState
 
     data class Ready(
@@ -56,6 +60,7 @@ class ReelVideoRecorder(
     val state: StateFlow<ReelRecorderState> = _state.asStateFlow()
 
     private val running = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
     private var workerThread: Thread? = null
     private var currentClipFile: File? = null
 
@@ -63,6 +68,7 @@ class ReelVideoRecorder(
         template: ReelTemplate,
         songProvider: () -> ReelSongData?,
         positionMsProvider: () -> Long,
+        isPlayingProvider: () -> Boolean = { true },
     ) {
         if (running.get()) return
         discardTempFile()
@@ -76,13 +82,14 @@ class ReelVideoRecorder(
         val dir = File(context.cacheDir, "reel_clips").apply { mkdirs() }
         val outputFile = File(dir, "aura_reel_${System.currentTimeMillis()}.mp4")
         currentClipFile = outputFile
+        paused.set(false)
         running.set(true)
         _state.value = ReelRecorderState.Recording(0L)
 
         workerThread =
             Thread(
                 {
-                    runRecordingLoop(outputFile, template, songProvider, positionMsProvider)
+                    runRecordingLoop(outputFile, template, songProvider, positionMsProvider, isPlayingProvider)
                 },
                 "AuraReelRecorder",
             ).apply {
@@ -91,13 +98,31 @@ class ReelVideoRecorder(
             }
     }
 
+    fun pauseRecording() {
+        if (!running.get() || !paused.compareAndSet(false, true)) return
+        AudioTapProcessor.shared.setPaused(true)
+        val currentMs = (state.value as? ReelRecorderState.Recording)?.elapsedMs ?: 0L
+        _state.value = ReelRecorderState.Paused(currentMs)
+    }
+
+    fun resumeRecording() {
+        if (!running.get() || !paused.compareAndSet(true, false)) return
+        AudioTapProcessor.shared.setPaused(false)
+        val currentMs = (state.value as? ReelRecorderState.Paused)?.elapsedMs ?: 0L
+        _state.value = ReelRecorderState.Recording(currentMs)
+    }
+
     fun stopRecording() {
         if (!running.compareAndSet(true, false)) return
+        paused.set(false)
+        AudioTapProcessor.shared.setPaused(false)
         _state.value = ReelRecorderState.Finalizing
     }
 
     fun discardAndReset() {
         running.set(false)
+        paused.set(false)
+        AudioTapProcessor.shared.stopCapture()
         try {
             workerThread?.join(1_500)
         } catch (_: InterruptedException) {
@@ -125,6 +150,7 @@ class ReelVideoRecorder(
                 ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                     put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.DURATION, durationMs)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Aura Music")
                         put(MediaStore.Video.Media.IS_PENDING, 1)
@@ -174,11 +200,13 @@ class ReelVideoRecorder(
         template: ReelTemplate,
         songProvider: () -> ReelSongData?,
         positionMsProvider: () -> Long,
+        isPlayingProvider: () -> Boolean,
     ) {
         val width = ReelCanvasRenderer.VIDEO_WIDTH
         val height = ReelCanvasRenderer.VIDEO_HEIGHT
         val fps = 30
         val frameIntervalNs = 1_000_000_000L / fps
+        val frameIntervalUs = 1_000_000L / fps
 
         var videoCodec: MediaCodec? = null
         var audioCodec: MediaCodec? = null
@@ -189,10 +217,19 @@ class ReelVideoRecorder(
         var audioTrackIndex = -1
         val muxerLock = Any()
 
+        // Normalize video presentation timestamps to start at 0 us (fixes 13-14h uptime duration bug)
+        var videoFrameCount = 0L
+        var lastAudioPtsUs = -1L
+
         val tapFormat = AudioTapProcessor.shared.startCapture()
         val renderer = ReelCanvasRenderer()
-        val startNs = System.nanoTime()
+        var activeRecordedNs = 0L
+        var lastTickNs = System.nanoTime()
         var recordedDurationMs = 0L
+
+        // Smooth position interpolation between PlayerViewModel polls
+        var lastPolledPosMs = positionMsProvider()
+        var lastPollTimeMs = System.currentTimeMillis()
 
         try {
             val videoFormat =
@@ -246,11 +283,7 @@ class ReelVideoRecorder(
                 while (true) {
                     val outIndex = codec.dequeueOutputBuffer(info, if (endOfStream) 10_000L else 0L)
                     when {
-                        outIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                            if (!endOfStream) break
-                            // Give encoder a brief window to emit EOS, then break safely
-                            break
-                        }
+                        outIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> break
 
                         outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             synchronized(muxerLock) {
@@ -268,6 +301,15 @@ class ReelVideoRecorder(
                                 synchronized(muxerLock) {
                                     val track = if (isVideo) videoTrackIndex else audioTrackIndex
                                     if (muxerStarted && track >= 0) {
+                                        if (isVideo) {
+                                            info.presentationTimeUs = videoFrameCount * frameIntervalUs
+                                            videoFrameCount++
+                                        } else {
+                                            if (info.presentationTimeUs <= lastAudioPtsUs) {
+                                                info.presentationTimeUs = lastAudioPtsUs + 1_000L
+                                            }
+                                            lastAudioPtsUs = info.presentationTimeUs
+                                        }
                                         outBuffer.position(info.offset)
                                         outBuffer.limit(info.offset + info.size)
                                         muxer?.writeSampleData(track, outBuffer, info)
@@ -281,7 +323,6 @@ class ReelVideoRecorder(
                 }
             }
 
-            // Dedicated audio feeder thread so PCM encoding never blocks video rendering
             val audioActive = AtomicBoolean(true)
             val audioThread =
                 Thread(
@@ -290,6 +331,14 @@ class ReelVideoRecorder(
                         val bytesPerFrame = tapFormat.channelCount * 2
                         val ac = audioCodec!!
                         while (audioActive.get() || running.get()) {
+                            if (paused.get()) {
+                                try {
+                                    Thread.sleep(15L)
+                                } catch (_: InterruptedException) {
+                                    break
+                                }
+                                continue
+                            }
                             val pcm = AudioTapProcessor.shared.pollPcm(12L)
                             if (pcm != null && pcm.isNotEmpty()) {
                                 var offset = 0
@@ -309,7 +358,6 @@ class ReelVideoRecorder(
                             drainEncoder(ac, isVideo = false, endOfStream = false)
                             if (!running.get() && pcm == null) break
                         }
-                        // Signal audio EOS
                         val eosIndex = ac.dequeueInputBuffer(10_000L)
                         if (eosIndex >= 0) {
                             val ptsUs = (totalAudioSamples * 1_000_000L) / tapFormat.sampleRateHz
@@ -320,15 +368,43 @@ class ReelVideoRecorder(
                     "AuraReelAudioEncoder",
                 ).apply { start() }
 
-            var nextFrameNs = startNs
+            var nextFrameNs = System.nanoTime()
             val surface = inputSurface!!
             val vc = videoCodec!!
 
             while (running.get()) {
-                val song = songProvider() ?: break
                 val nowNs = System.nanoTime()
-                recordedDurationMs = (nowNs - startNs) / 1_000_000L
+                if (paused.get()) {
+                    lastTickNs = nowNs
+                    nextFrameNs = nowNs + frameIntervalNs
+                    _state.value = ReelRecorderState.Paused(recordedDurationMs)
+                    try {
+                        Thread.sleep(30L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
+
+                val song = songProvider() ?: break
+                activeRecordedNs += (nowNs - lastTickNs).coerceIn(0L, frameIntervalNs * 3L)
+                lastTickNs = nowNs
+                recordedDurationMs = activeRecordedNs / 1_000_000L
                 _state.value = ReelRecorderState.Recording(recordedDurationMs)
+
+                // Interpolate playback position smoothly between player ticks for silky 30fps lyric scrolling
+                val polledPos = positionMsProvider()
+                val nowMs = System.currentTimeMillis()
+                if (polledPos != lastPolledPosMs) {
+                    lastPolledPosMs = polledPos
+                    lastPollTimeMs = nowMs
+                }
+                val smoothPosMs =
+                    if (isPlayingProvider()) {
+                        lastPolledPosMs + (nowMs - lastPollTimeMs).coerceIn(0L, 450L)
+                    } else {
+                        lastPolledPosMs
+                    }
 
                 val canvas =
                     try {
@@ -341,7 +417,7 @@ class ReelVideoRecorder(
                         canvas = canvas,
                         template = template,
                         song = song,
-                        positionMs = positionMsProvider(),
+                        positionMs = smoothPosMs,
                         elapsedSec = recordedDurationMs / 1000f,
                         amplitude = AudioTapProcessor.shared.currentAmplitude,
                     )
@@ -359,6 +435,8 @@ class ReelVideoRecorder(
                     } catch (_: InterruptedException) {
                         break
                     }
+                } else if (sleepMs < -100L) {
+                    nextFrameNs = System.nanoTime()
                 }
             }
 
@@ -373,8 +451,9 @@ class ReelVideoRecorder(
                 }
             }
 
-            if (outputFile.exists() && outputFile.length() > 1024L && recordedDurationMs >= 300L) {
-                _state.value = ReelRecorderState.Ready(outputFile, recordedDurationMs)
+            val finalDurationMs = maxOf(recordedDurationMs, (videoFrameCount * frameIntervalUs) / 1000L)
+            if (outputFile.exists() && outputFile.length() > 1024L && finalDurationMs >= 300L) {
+                _state.value = ReelRecorderState.Ready(outputFile, finalDurationMs)
             } else {
                 discardTempFile()
                 _state.value = ReelRecorderState.Error("Clip too short")
@@ -386,6 +465,7 @@ class ReelVideoRecorder(
             _state.value = ReelRecorderState.Error(t.message ?: "Recording failed")
         } finally {
             running.set(false)
+            paused.set(false)
             AudioTapProcessor.shared.stopCapture()
             runCatching { videoCodec?.stop() }
             runCatching { videoCodec?.release() }
