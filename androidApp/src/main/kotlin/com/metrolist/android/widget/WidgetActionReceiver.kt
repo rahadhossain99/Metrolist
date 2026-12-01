@@ -66,6 +66,9 @@ class WidgetActionReceiver : BroadcastReceiver() {
                         manager.updateIdleExpressiveWidgets(
                             widgets.getAppWidgetIds(ComponentName(context, ExpressiveWidgetReceiver::class.java)),
                         )
+                    manager.updateIdleAuraBarWidgets(
+                        widgets.getAppWidgetIds(ComponentName(context, AuraBarWidgetReceiver::class.java)),
+                    )
                         manager.updateIdleTurntableWidgets(
                             widgets.getAppWidgetIds(ComponentName(context, TurntableWidgetReceiver::class.java)),
                         )
