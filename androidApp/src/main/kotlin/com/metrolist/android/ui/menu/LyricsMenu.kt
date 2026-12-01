@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -171,6 +173,9 @@ fun LyricsMenu(
             },
         )
     }
+    val reelTemplate by ReelRecorderBus.selectedTemplate.collectAsState()
+    val showLyricsInReel by ReelRecorderBus.showLyricsInReel.collectAsState()
+    val showCoverInReel by ReelRecorderBus.showCoverInReel.collectAsState()
 
     val menuCardColors =
         CardDefaults.cardColors(
@@ -266,6 +271,46 @@ fun LyricsMenu(
                                 onClick = {
                                     ReelRecorderBus.openStudio()
                                     onDismiss()
+                                },
+                            ),
+                            Material3MenuItemData(
+                                title = { Text("Show lyrics in Reel") },
+                                description = { Text("Display auto-scrolling lyrics in exported video") },
+                                cardColors = menuCardColors,
+                                icon = {
+                                    Icon(
+                                        imageVector = MetrolistIcons.Outlined.Lyrics,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    ReelRecorderBus.showLyricsInReel.value = !showLyricsInReel
+                                },
+                                trailingContent = {
+                                    Checkbox(
+                                        checked = showLyricsInReel,
+                                        onCheckedChange = { ReelRecorderBus.showLyricsInReel.value = it },
+                                    )
+                                },
+                            ),
+                            Material3MenuItemData(
+                                title = { Text("Show cover image in Reel") },
+                                description = { Text("Display song artwork in exported video") },
+                                cardColors = menuCardColors,
+                                icon = {
+                                    Icon(
+                                        imageVector = MetrolistIcons.Outlined.Album,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    ReelRecorderBus.showCoverInReel.value = !showCoverInReel
+                                },
+                                trailingContent = {
+                                    Checkbox(
+                                        checked = showCoverInReel,
+                                        onCheckedChange = { ReelRecorderBus.showCoverInReel.value = it },
+                                    )
                                 },
                             ),
                             Material3MenuItemData(
