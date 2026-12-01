@@ -1,5 +1,6 @@
 package com.metrolist.android.ui.player
 
+import com.metrolist.android.reelrecorder.ReelRecorderOverlay
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -548,6 +549,10 @@ class AndroidPlayerPlatform(
         )
     }
 
+    @Composable
+    override fun LyricsReelRecorderOverlay(viewModel: PlayerViewModel) {
+        ReelRecorderOverlay(viewModel = viewModel)
+    }
     override fun prepareListenTogetherQueueImport(
         title: String,
         songs: List<SongItem>,
