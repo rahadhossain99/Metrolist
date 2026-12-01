@@ -93,8 +93,8 @@ class MetrolistWidgetManager(
     internal fun refreshProgressDemand() {
         val manager = AppWidgetManager.getInstance(context)
         val music = manager.getAppWidgetIds(ComponentName(context, MusicWidgetReceiver::class.java))
-        val playlists = manager.getAppWidgetIds(ComponentName(context, PlaylistWidgetReceiver::class.java)
-        val auraBars = manager.getAppWidgetIds(ComponentName(context, AuraBarWidgetReceiver::class.java)))
+        val playlists = manager.getAppWidgetIds(ComponentName(context, PlaylistWidgetReceiver::class.java))
+        val auraBars = manager.getAppWidgetIds(ComponentName(context, AuraBarWidgetReceiver::class.java))
         progressDemand.value = music.any { id ->
             val options = manager.getAppWidgetOptions(id)
             widgetSizes(options).any { (width, height) ->
