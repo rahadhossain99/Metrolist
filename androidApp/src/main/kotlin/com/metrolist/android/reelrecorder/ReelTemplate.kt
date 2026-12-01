@@ -16,7 +16,7 @@ enum class ReelTemplate(
 ) {
     VINYL_GLOW("vinyl_glow", "Vinyl Glow", "Vinyl"),
     EDITORIAL_POLAROID("editorial_polaroid", "Editorial Polaroid", "Polaroid"),
-    CINEMATIC_GLASS("cinematic_glass", "Cinematic Dark Glass", "Glass"),
+    CINEMATIC_GLASS("cinematic_glass", "Cinematic Glass", "Glass"),
     MINIMAL_LYRICS("minimal_lyrics", "Minimal Lyrics", "Minimal"),
 }
 
@@ -41,6 +41,9 @@ data class ReelSongData(
     val lyrics: List<LyricsEntry>,
     val lyricsOffsetMs: Int,
     val palette: ReelPalette,
+    val isLightTheme: Boolean = false,
+    val showLyrics: Boolean = true,
+    val showCover: Boolean = true,
 )
 
 fun extractReelPalette(bitmap: Bitmap?): ReelPalette {
@@ -91,12 +94,12 @@ fun extractReelPalette(bitmap: Bitmap?): ReelPalette {
     val avgHsv = FloatArray(3)
     Color.colorToHSV(avgColor, avgHsv)
 
-    val primary = Color.HSVToColor(floatArrayOf(baseHsv[0], baseHsv[1].coerceIn(0.35f, 0.85f), baseHsv[2].coerceIn(0.45f, 0.85f)))
-    val accent = Color.HSVToColor(floatArrayOf((baseHsv[0] + 18f) % 360f, baseHsv[1].coerceIn(0.45f, 0.92f), 0.94f))
+    val primary = Color.HSVToColor(floatArrayOf(baseHsv[0], baseHsv[1].coerceIn(0.35f, 0.85f), baseHsv[2].coerceIn(0.42f, 0.78f)))
+    val accent = Color.HSVToColor(floatArrayOf((baseHsv[0] + 18f) % 360f, baseHsv[1].coerceIn(0.45f, 0.92f), 0.92f))
     val bgTop = Color.HSVToColor(floatArrayOf(baseHsv[0], (baseHsv[1] * 0.72f).coerceIn(0.22f, 0.68f), 0.24f))
     val bgBottom = Color.HSVToColor(floatArrayOf(avgHsv[0], (avgHsv[1] * 0.65f).coerceIn(0.18f, 0.58f), 0.08f))
-    val pastelBgTop = Color.HSVToColor(floatArrayOf(baseHsv[0], (baseHsv[1] * 0.22f).coerceIn(0.06f, 0.20f), 0.96f))
-    val pastelBgBottom = Color.HSVToColor(floatArrayOf((baseHsv[0] + 12f) % 360f, (baseHsv[1] * 0.28f).coerceIn(0.08f, 0.24f), 0.89f))
+    val pastelBgTop = Color.HSVToColor(floatArrayOf(baseHsv[0], (baseHsv[1] * 0.14f).coerceIn(0.03f, 0.12f), 0.98f))
+    val pastelBgBottom = Color.HSVToColor(floatArrayOf((baseHsv[0] + 10f) % 360f, (baseHsv[1] * 0.22f).coerceIn(0.05f, 0.18f), 0.93f))
     val surfaceGlass = Color.argb(150, Color.red(bgTop), Color.green(bgTop), Color.blue(bgTop))
 
     return ReelPalette(
@@ -108,19 +111,19 @@ fun extractReelPalette(bitmap: Bitmap?): ReelPalette {
         pastelBgBottom = pastelBgBottom,
         surfaceGlass = surfaceGlass,
         onDark = Color.WHITE,
-        onLight = Color.rgb(24, 24, 28),
+        onLight = Color.rgb(22, 23, 28),
     )
 }
 
 fun defaultReelPalette(): ReelPalette =
     ReelPalette(
-        primary = Color.rgb(0, 191, 165),
-        accent = Color.rgb(100, 255, 218),
+        primary = Color.rgb(0, 168, 144),
+        accent = Color.rgb(0, 191, 165),
         bgTop = Color.rgb(18, 48, 52),
         bgBottom = Color.rgb(9, 14, 18),
-        pastelBgTop = Color.rgb(244, 241, 236),
-        pastelBgBottom = Color.rgb(228, 224, 218),
+        pastelBgTop = Color.rgb(248, 250, 249),
+        pastelBgBottom = Color.rgb(234, 242, 240),
         surfaceGlass = Color.argb(150, 24, 42, 48),
         onDark = Color.WHITE,
-        onLight = Color.rgb(24, 24, 28),
+        onLight = Color.rgb(22, 23, 28),
     )
