@@ -1,5 +1,6 @@
 package com.metrolist.android.playback
 
+import com.metrolist.android.reelrecorder.AudioTapProcessor
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -429,6 +430,7 @@ class ExoPlaybackPlayer(
             SilenceSkippingSupport(
                 context,
                 normalization,
+                AudioTapProcessor.shared,
                 onAudioOutputEvent = { event, details ->
                     scope.launch {
                         recordPlaybackState(
