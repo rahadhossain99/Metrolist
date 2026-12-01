@@ -14,6 +14,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -157,8 +162,9 @@ class MetrolistWidgetManager(
             val musicWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(context, MusicWidgetReceiver::class.java))
             val expressiveWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(context, ExpressiveWidgetReceiver::class.java))
             val turntableWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(context, TurntableWidgetReceiver::class.java))
+            val auraBarWidgetIds = appWidgetManager.getAppWidgetIds(ComponentName(context, AuraBarWidgetReceiver::class.java))
             musicWidgetViews.keys.retainAll(musicWidgetIds.toSet())
-            if (musicWidgetIds.isNotEmpty() || expressiveWidgetIds.isNotEmpty() || turntableWidgetIds.isNotEmpty()) {
+            if (musicWidgetIds.isNotEmpty() || expressiveWidgetIds.isNotEmpty() || turntableWidgetIds.isNotEmpty() || auraBarWidgetIds.isNotEmpty()) {
                 val albumArt = getCachedAlbumArt(artworkUri)
                 val schemes = resolveSchemesForArtwork(albumArt)
                 progressBuckets.clear()
@@ -220,6 +226,23 @@ class MetrolistWidgetManager(
                         )
                     }
                 }
+                if (auraBarWidgetIds.isNotEmpty()) {
+                    auraBarWidgetIds.forEach { widgetId ->
+                        safeUpdateAppWidget(
+                            appWidgetManager,
+                            widgetId,
+                            createAuraBarRemoteViewsForSize(
+                                options = appWidgetManager.getAppWidgetOptions(widgetId),
+                                title = title,
+                                artist = artist,
+                                albumArt = albumArt,
+                                isLiked = isLiked,
+                                controls = controls,
+                                schemes = schemes,
+                            ),
+                        )
+                    }
+                }
             }
         }
 
@@ -267,6 +290,32 @@ class MetrolistWidgetManager(
                             pillArt,
                             WidgetControls(),
                             schemes,
+                        ),
+                    )
+                }
+            }
+        }
+
+    suspend fun updateIdleAuraBarWidgets(appWidgetIds: IntArray) =
+        updateMutex.withLock {
+            if (appWidgetIds.isEmpty() || MusicService.isRunning) return@withLock
+            withContext(Dispatchers.IO) {
+                val appWidgetManager = AppWidgetManager.getInstance(context)
+                val state = idleWidgetState()
+                val albumArt = getCachedAlbumArt(state.artworkUri)
+                val schemes = resolveSchemesForArtwork(albumArt)
+                appWidgetIds.forEach { widgetId ->
+                    safeUpdateAppWidget(
+                        appWidgetManager,
+                        widgetId,
+                        createAuraBarRemoteViewsForSize(
+                            options = appWidgetManager.getAppWidgetOptions(widgetId),
+                            title = state.title,
+                            artist = state.artist,
+                            albumArt = albumArt,
+                            isLiked = state.isLiked,
+                            controls = WidgetControls(),
+                            schemes = schemes,
                         ),
                     )
                 }
@@ -788,6 +837,143 @@ class MetrolistWidgetManager(
         views.setInt(R.id.widget_prev, "setImageAlpha", if (controls.canPrevious) 255 else 97)
         views.setInt(R.id.widget_next, "setImageAlpha", if (controls.canNext) 255 else 97)
         views.setInt(R.id.widget_play_pause, "setImageAlpha", if (controls.canPlayPause) 255 else 97)
+        views.setOnClickPendingIntent(android.R.id.background, getOpenAppIntent())
+        return views
+    }
+
+    private fun createAuraBarRemoteViewsForSize(
+        options: Bundle,
+        title: String,
+        artist: String,
+        albumArt: Bitmap?,
+        isLiked: Boolean,
+        controls: WidgetControls,
+        schemes: WidgetColorSchemes,
+    ): RemoteViews =
+        remoteViewsForSizes(options) { width, height ->
+            val isCompact = width < 210
+            val showArtwork = width >= 135
+            createAuraBarRemoteViews(
+                isCompact = isCompact,
+                showArtwork = showArtwork,
+                title = title,
+                artist = artist,
+                albumArt = albumArt,
+                isLiked = isLiked,
+                controls = controls,
+                schemes = schemes,
+            ).apply {
+                val density = context.resources.displayMetrics.density
+                val baseHeight =
+                    when {
+                        height >= 130 -> 88f
+                        isCompact -> 68f
+                        else -> 76f
+                    }
+                val targetHeight = maxOf(baseHeight, 22f + 34f * context.resources.configuration.fontScale)
+                val verticalDp = ((height - targetHeight) / 2f).coerceAtLeast(0f)
+                val verticalPx = (verticalDp * density).roundToInt()
+                setViewPadding(android.R.id.background, 0, verticalPx, 0, verticalPx)
+            }
+        }.create()
+
+    private fun createAuraBarRemoteViews(
+        isCompact: Boolean,
+        showArtwork: Boolean,
+        title: String,
+        artist: String,
+        albumArt: Bitmap?,
+        isLiked: Boolean,
+        controls: WidgetControls,
+        schemes: WidgetColorSchemes,
+    ): RemoteViews {
+        val layoutId = if (isCompact) R.layout.widget_aura_bar_compact else R.layout.widget_aura_bar
+        val views = RemoteViews(context.packageName, layoutId)
+        val playbackRequested = controls.playbackRequested
+        val playPauseLabel = if (playbackRequested) R.string.pause else R.string.play
+
+        val bgColor = if (schemes.dark.surface == Color.Black) Color(0xFF1E1E1E) else schemes.dark.primaryContainer
+        views.setInt(R.id.widget_surface_background, "setColorFilter", bgColor.toArgb())
+
+        views.setViewVisibility(R.id.widget_aura_album_art, if (showArtwork) View.VISIBLE else View.GONE)
+        views.setImageViewBitmap(R.id.widget_aura_album_art, albumArt ?: appIconBitmap())
+
+        val titleText =
+            if (artist.isNotBlank() && title != context.getString(R.string.not_playing)) {
+                val fullText = "$title \u2013 $artist"
+                SpannableString(fullText).apply {
+                    setSpan(StyleSpan(Typeface.BOLD), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(AndroidColor.WHITE), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(
+                        ForegroundColorSpan(AndroidColor.argb(210, 255, 255, 255)),
+                        title.length,
+                        fullText.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+            } else {
+                SpannableString(title).apply {
+                    setSpan(StyleSpan(Typeface.BOLD), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(AndroidColor.WHITE), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        views.setTextViewText(R.id.widget_aura_title_artist, titleText)
+
+        views.setImageViewResource(
+            R.id.widget_play_pause,
+            if (playbackRequested) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+        )
+        views.setImageViewResource(
+            R.id.widget_like_button,
+            if (isLiked) R.drawable.ic_widget_heart_nav else R.drawable.ic_widget_heart_outline_nav,
+        )
+
+        views.setInt(R.id.widget_prev, "setColorFilter", AndroidColor.WHITE)
+        views.setInt(R.id.widget_play_pause, "setColorFilter", AndroidColor.WHITE)
+        views.setInt(R.id.widget_next, "setColorFilter", AndroidColor.WHITE)
+        views.setInt(
+            R.id.widget_like_button,
+            "setColorFilter",
+            if (isLiked) AndroidColor.parseColor("#FF4D6D") else AndroidColor.WHITE,
+        )
+
+        views.setContentDescription(R.id.widget_prev_container, context.getString(R.string.previous))
+        views.setBoolean(R.id.widget_prev_container, "setEnabled", controls.canPrevious)
+        views.setOnClickPendingIntent(
+            R.id.widget_prev_container,
+            getMusicWidgetIntent(MusicWidgetReceiver.ACTION_PREVIOUS, 30),
+        )
+
+        views.setContentDescription(R.id.widget_play_pause_container, context.getString(playPauseLabel))
+        views.setBoolean(R.id.widget_play_pause_container, "setEnabled", controls.canPlayPause)
+        views.setOnClickPendingIntent(
+            R.id.widget_play_pause_container,
+            getMusicWidgetIntent(MusicWidgetReceiver.ACTION_PLAY_PAUSE, 31),
+        )
+
+        views.setContentDescription(R.id.widget_next_container, context.getString(R.string.next))
+        views.setBoolean(R.id.widget_next_container, "setEnabled", controls.canNext)
+        views.setOnClickPendingIntent(
+            R.id.widget_next_container,
+            getMusicWidgetIntent(MusicWidgetReceiver.ACTION_NEXT, 32),
+        )
+
+        views.setContentDescription(
+            R.id.widget_like_container,
+            context.getString(if (isLiked) R.string.unlike else R.string.action_like),
+        )
+        views.setBoolean(R.id.widget_like_container, "setEnabled", controls.canLike)
+        views.setOnClickPendingIntent(
+            R.id.widget_like_container,
+            getMusicWidgetIntent(MusicWidgetReceiver.ACTION_LIKE, 33),
+        )
+
+        views.setInt(R.id.widget_prev, "setImageAlpha", if (controls.canPrevious) 255 else 97)
+        views.setInt(R.id.widget_play_pause, "setImageAlpha", if (controls.canPlayPause) 255 else 97)
+        views.setInt(R.id.widget_next, "setImageAlpha", if (controls.canNext) 255 else 97)
+        views.setInt(R.id.widget_like_button, "setImageAlpha", if (controls.canLike) 255 else 97)
+
+        views.setOnClickPendingIntent(R.id.widget_aura_album_art, getOpenAppIntent())
         views.setOnClickPendingIntent(android.R.id.background, getOpenAppIntent())
         return views
     }
