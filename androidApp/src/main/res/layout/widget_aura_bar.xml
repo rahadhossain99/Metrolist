@@ -44,10 +44,10 @@
                 android:layout_weight="1"
                 android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingStart="12dp"
+                android:paddingStart="10dp"
                 android:paddingTop="6dp"
                 android:paddingEnd="8dp"
-                android:paddingBottom="6dp">
+                android:paddingBottom="5dp">
 
                 <TextView
                     android:id="@+id/widget_aura_title_artist"
@@ -65,7 +65,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="2dp"
                     android:layout_weight="1"
                     android:gravity="center_vertical"
                     android:layoutDirection="ltr"
@@ -76,14 +76,15 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/previous"
                         android:focusable="true">
 
                         <ImageView
                             android:id="@+id/widget_prev"
-                            android:layout_width="26dp"
-                            android:layout_height="26dp"
+                            android:layout_width="25dp"
+                            android:layout_height="25dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_widget_skip_previous"
@@ -95,14 +96,25 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/play"
                         android:focusable="true">
 
                         <ImageView
+                            android:id="@+id/widget_play_background"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/widget_circle_bg"
+                            android:tint="#38FFFFFF" />
+
+                        <ImageView
                             android:id="@+id/widget_play_pause"
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_widget_play"
@@ -114,14 +126,15 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/next"
                         android:focusable="true">
 
                         <ImageView
                             android:id="@+id/widget_next"
-                            android:layout_width="26dp"
-                            android:layout_height="26dp"
+                            android:layout_width="25dp"
+                            android:layout_height="25dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_widget_skip_next"
@@ -133,20 +146,46 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
                         android:clickable="true"
                         android:contentDescription="@string/action_like"
                         android:focusable="true">
 
                         <ImageView
+                            android:id="@+id/widget_like_background"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/widget_circle_bg"
+                            android:tint="#38FF4D6D"
+                            android:visibility="invisible" />
+
+                        <ImageView
                             android:id="@+id/widget_like_button"
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_widget_heart_outline_nav"
                             android:tint="#FFFFFF" />
                     </FrameLayout>
                 </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/widget_aura_progress"
+                    style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginEnd="6dp"
+                    android:importantForAccessibility="no"
+                    android:max="1000"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/widget_progress"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
