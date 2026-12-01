@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +27,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,11 +56,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
@@ -68,9 +75,23 @@ import coil3.toBitmap
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+
+object ReelRecorderBus {
+    val isStudioOpen = MutableStateFlow(false)
+    val selectedTemplate = MutableStateFlow(ReelTemplate.VINYL_GLOW)
+
+    fun openStudio() {
+        isStudioOpen.value = true
+    }
+
+    fun closeStudio() {
+        isStudioOpen.value = false
+    }
+}
 
 @Composable
 fun ReelRecorderOverlay(
@@ -85,16 +106,17 @@ fun ReelRecorderOverlay(
     val currentPosition by viewModel.currentPosition.collectAsState()
     val currentSong = uiState.currentSong
 
+    val isStudioOpen by ReelRecorderBus.isStudioOpen.collectAsState()
+    val selectedTemplate by ReelRecorderBus.selectedTemplate.collectAsState()
+
     val recorder = remember { ReelVideoRecorder(context.applicationContext) }
     val recorderState by recorder.state.collectAsState()
 
-    var selectedTemplate by remember { mutableStateOf(ReelTemplate.VINYL_GLOW) }
-    var showTemplatePicker by remember { mutableStateOf(false) }
     var loadedArtwork by remember { mutableStateOf<Bitmap?>(null) }
     var loadedPalette by remember { mutableStateOf(defaultReelPalette()) }
     var recordingSongId by remember { mutableStateOf<String?>(null) }
+    var templatePreviews by remember { mutableStateOf<Map<ReelTemplate, ImageBitmap>>(emptyMap()) }
 
-    // Load album artwork & palette whenever song changes
     LaunchedEffect(currentSong?.id, currentSong?.displayThumbnail) {
         val url = currentSong?.displayThumbnail ?: currentSong?.thumbnail
         if (url.isNullOrBlank()) {
@@ -120,9 +142,38 @@ fun ReelRecorderOverlay(
         }
     }
 
+    val currentSongData =
+        currentSong?.let { song ->
+            ReelSongData(
+                id = song.id,
+                title = song.title,
+                artist = song.artists.joinToString(", ") { it.displayName }.ifBlank { "Aura Music" },
+                albumArt = loadedArtwork,
+                durationMs = uiState.duration,
+                lyrics = uiState.lyrics,
+                lyricsOffsetMs = uiState.lyricsOffsetMs,
+                palette = loadedPalette,
+            )
+        }
+
+    // Generate live miniature 9:16 card previews when studio picker is open
+    LaunchedEffect(isStudioOpen, currentSongData?.id, loadedArtwork, uiState.lyrics.size) {
+        val data = currentSongData ?: return@LaunchedEffect
+        if (!isStudioOpen) return@LaunchedEffect
+        val rendered =
+            withContext(Dispatchers.Default) {
+                val previewRenderer = ReelCanvasRenderer()
+                ReelTemplate.entries.associateWith { tpl ->
+                    previewRenderer.renderPreviewBitmap(tpl, data, currentPosition).asImageBitmap()
+                }
+            }
+        templatePreviews = rendered
+    }
+
     // Auto-stop if track changes mid-recording
     LaunchedEffect(currentSong?.id) {
-        if (recorderState is ReelRecorderState.Recording && recordingSongId != null && currentSong?.id != recordingSongId) {
+        val active = recorderState is ReelRecorderState.Recording || recorderState is ReelRecorderState.Paused
+        if (active && recordingSongId != null && currentSong?.id != recordingSongId) {
             recorder.stopRecording()
         }
     }
@@ -134,128 +185,62 @@ fun ReelRecorderOverlay(
         }
     }
 
-    // Cleanly release resources on teardown without touching playback
     DisposableEffect(Unit) {
         onDispose {
             recorder.discardAndReset()
+            ReelRecorderBus.closeStudio()
         }
     }
 
-    val latestSongData =
-        rememberUpdatedState(
-            currentSong?.let { song ->
-                ReelSongData(
-                    id = song.id,
-                    title = song.title,
-                    artist = song.artists.joinToString(", ") { it.displayName }.ifBlank { "Aura Music" },
-                    albumArt = loadedArtwork,
-                    durationMs = uiState.duration,
-                    lyrics = uiState.lyrics,
-                    lyricsOffsetMs = uiState.lyricsOffsetMs,
-                    palette = loadedPalette,
-                )
-            },
-        )
+    val latestSongData = rememberUpdatedState(currentSongData)
     val latestPositionMs = rememberUpdatedState(currentPosition)
+    val latestIsPlaying = rememberUpdatedState(uiState.isPlaying)
 
     fun startFreshRecording() {
         val song = latestSongData.value ?: return
-        showTemplatePicker = false
+        ReelRecorderBus.closeStudio()
         recordingSongId = song.id
         recorder.startRecording(
             template = selectedTemplate,
             songProvider = { latestSongData.value },
             positionMsProvider = { latestPositionMs.value },
+            isPlayingProvider = { latestIsPlaying.value },
         )
     }
+
+    val showOverlay = isStudioOpen || recorderState !is ReelRecorderState.Idle
+    if (!showOverlay) return
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier =
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 12.dp, start = 12.dp),
-            horizontalAlignment = Alignment.End,
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, start = 12.dp, end = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Floating Recorder Pill (when recording, paused, finalizing, ready, or saved)
             when (val st = recorderState) {
-                is ReelRecorderState.Idle,
-                is ReelRecorderState.Error,
-                -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                is ReelRecorderState.Idle -> Unit
+
+                is ReelRecorderState.Error -> {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier.border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.5f), CircleShape),
                     ) {
-                        // Card style toggle chip
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.42f),
-                            modifier =
-                                Modifier
-                                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                    .clip(CircleShape)
-                                    .clickable { showTemplatePicker = !showTemplatePicker },
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = StyleCardIcon,
-                                    contentDescription = "Card style",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = selectedTemplate.shortName,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
+                            Text(text = st.message, color = Color(0xFFFF8A80), fontSize = 12.sp)
+                            PillActionButton(CloseIcon, "Close", Color.White, Color.White.copy(alpha = 0.14f)) {
+                                recorder.discardAndReset()
                             }
                         }
-
-                        // Record Reel entry button
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
-                            modifier =
-                                Modifier
-                                    .clip(CircleShape)
-                                    .clickable(enabled = currentSong != null) { startFreshRecording() },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = ReelCamIcon,
-                                    contentDescription = "Record Reel",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Reel",
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
-
-                    if (st is ReelRecorderState.Error) {
-                        Text(
-                            text = st.message,
-                            color = Color(0xFFFF8A80),
-                            fontSize = 11.sp,
-                            modifier =
-                                Modifier
-                                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
                     }
                 }
 
@@ -269,7 +254,7 @@ fun ReelRecorderOverlay(
                         )
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.62f),
+                        color = Color.Black.copy(alpha = 0.68f),
                         modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                     ) {
                         Row(
@@ -290,23 +275,58 @@ fun ReelRecorderOverlay(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                             )
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFFFF3B30),
-                                modifier =
-                                    Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .clickable { recorder.stopRecording() },
+                            PillActionButton(
+                                icon = PauseIcon,
+                                contentDescription = "Pause Recording",
+                                tint = Color.White,
+                                containerColor = Color.White.copy(alpha = 0.18f),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = StopIcon,
-                                        contentDescription = "Stop",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
+                                recorder.pauseRecording()
+                            }
+                            PillActionButton(
+                                icon = StopIcon,
+                                contentDescription = "Stop",
+                                tint = Color.White,
+                                containerColor = Color(0xFFFF3B30),
+                            ) {
+                                recorder.stopRecording()
+                            }
+                        }
+                    }
+                }
+
+                is ReelRecorderState.Paused -> {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier.border(1.dp, Color(0xFFFFD54F).copy(alpha = 0.5f), CircleShape),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "PAUSED  ${formatTimer(st.elapsedMs)}",
+                                color = Color(0xFFFFD54F),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            PillActionButton(
+                                icon = PlayIcon,
+                                contentDescription = "Resume Recording",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                containerColor = MaterialTheme.colorScheme.primary,
+                            ) {
+                                recorder.resumeRecording()
+                            }
+                            PillActionButton(
+                                icon = StopIcon,
+                                contentDescription = "Finish & Save",
+                                tint = Color.White,
+                                containerColor = Color(0xFFFF3B30),
+                            ) {
+                                recorder.stopRecording()
                             }
                         }
                     }
@@ -315,7 +335,7 @@ fun ReelRecorderOverlay(
                 is ReelRecorderState.Finalizing -> {
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.62f),
+                        color = Color.Black.copy(alpha = 0.68f),
                         modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
                     ) {
                         Row(
@@ -341,8 +361,8 @@ fun ReelRecorderOverlay(
                 is ReelRecorderState.Ready -> {
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.68f),
-                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -351,12 +371,11 @@ fun ReelRecorderOverlay(
                         ) {
                             Text(
                                 text = formatTimer(st.durationMs),
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = Color.White,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            // Download / Save to gallery
                             PillActionButton(
                                 icon = DownloadIcon,
                                 contentDescription = "Save to Gallery",
@@ -375,12 +394,11 @@ fun ReelRecorderOverlay(
                                     Toast
                                         .makeText(
                                             context,
-                                            if (savedUri != null) "Saved to Movies/Aura Music" else "Could not save video",
+                                            if (savedUri != null) "Saved (${formatTimer(st.durationMs)}) to Movies/Aura Music" else "Could not save video",
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                 }
                             }
-                            // Re-record
                             PillActionButton(
                                 icon = RefreshIcon,
                                 contentDescription = "Re-record",
@@ -389,23 +407,21 @@ fun ReelRecorderOverlay(
                             ) {
                                 startFreshRecording()
                             }
-                            // Switch card style
                             PillActionButton(
                                 icon = StyleCardIcon,
                                 contentDescription = "Switch Card",
                                 tint = Color.White,
                                 containerColor = Color.White.copy(alpha = 0.16f),
                             ) {
-                                showTemplatePicker = !showTemplatePicker
+                                ReelRecorderBus.isStudioOpen.value = !isStudioOpen
                             }
-                            // Discard / Close
                             PillActionButton(
                                 icon = CloseIcon,
                                 contentDescription = "Discard",
                                 tint = Color.White,
                                 containerColor = Color.White.copy(alpha = 0.12f),
                             ) {
-                                showTemplatePicker = false
+                                ReelRecorderBus.closeStudio()
                                 recorder.discardAndReset()
                             }
                         }
@@ -415,8 +431,8 @@ fun ReelRecorderOverlay(
                 is ReelRecorderState.Saved -> {
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.68f),
-                        modifier = Modifier.border(1.dp, Color(0xFF69F0AE).copy(alpha = 0.45f), CircleShape),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier.border(1.dp, Color(0xFF69F0AE).copy(alpha = 0.5f), CircleShape),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -424,7 +440,7 @@ fun ReelRecorderOverlay(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "Saved",
+                                text = "Saved • ${formatTimer(st.durationMs)}",
                                 color = Color(0xFF69F0AE),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -451,7 +467,7 @@ fun ReelRecorderOverlay(
                                 tint = Color.White,
                                 containerColor = Color.White.copy(alpha = 0.12f),
                             ) {
-                                showTemplatePicker = false
+                                ReelRecorderBus.closeStudio()
                                 recorder.discardAndReset()
                             }
                         }
@@ -459,48 +475,143 @@ fun ReelRecorderOverlay(
                 }
             }
 
-            // Expandable Card Style Switcher
+            // Live Visual 4-Card Preview Studio (opened from Lyrics 3-dot menu or Style button)
             AnimatedVisibility(
-                visible = showTemplatePicker && recorderState !is ReelRecorderState.Recording,
-                enter = fadeIn(tween(180)) + slideInVertically { -it / 2 },
-                exit = fadeOut(tween(150)) + slideOutVertically { -it / 2 },
+                visible = isStudioOpen && recorderState !is ReelRecorderState.Recording && recorderState !is ReelRecorderState.Paused,
+                enter = fadeIn(tween(200)) + slideInVertically { -it / 3 },
+                exit = fadeOut(tween(150)) + slideOutVertically { -it / 3 },
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.72f),
-                    modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp)),
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color.Black.copy(alpha = 0.84f),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp)),
                 ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        ReelTemplate.entries.forEach { tpl ->
-                            val active = tpl == selectedTemplate
-                            Surface(
-                                shape = CircleShape,
-                                color =
-                                    if (active) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.White.copy(alpha = 0.12f)
-                                    },
-                                modifier =
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            selectedTemplate = tpl
-                                            showTemplatePicker = false
-                                        },
-                            ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column {
                                 Text(
-                                    text = tpl.displayName,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else Color.White,
+                                    text = "Lyric Reel Style",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "Choose a 9:16 card preview",
+                                    color = Color.White.copy(alpha = 0.65f),
                                     fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                            PillActionButton(
+                                icon = CloseIcon,
+                                contentDescription = "Close Studio",
+                                tint = Color.White,
+                                containerColor = Color.White.copy(alpha = 0.14f),
+                            ) {
+                                ReelRecorderBus.closeStudio()
+                            }
+                        }
+
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ReelTemplate.entries.forEach { tpl ->
+                                val active = tpl == selectedTemplate
+                                val previewBmp = templatePreviews[tpl]
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier =
+                                        Modifier
+                                            .width(96.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { ReelRecorderBus.selectedTemplate.value = tpl },
+                                ) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(9f / 16f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(Color.White.copy(alpha = 0.08f))
+                                                .border(
+                                                    width = if (active) 2.5.dp else 1.dp,
+                                                    color =
+                                                        if (active) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            Color.White.copy(alpha = 0.2f)
+                                                        },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (previewBmp != null) {
+                                            Image(
+                                                bitmap = previewBmp,
+                                                contentDescription = tpl.displayName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.White.copy(alpha = 0.6f),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = tpl.shortName,
+                                        color = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(CircleShape)
+                                    .clickable(enabled = currentSong != null) { startFreshRecording() },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = ReelCamIcon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Start Recording (${selectedTemplate.shortName})",
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
@@ -546,7 +657,7 @@ private fun formatTimer(ms: Long): String {
     return "%02d:%02d".format(min, sec)
 }
 
-private val ReelCamIcon: ImageVector by lazy {
+internal val ReelCamIcon: ImageVector by lazy {
     ImageVector
         .Builder("ReelCam", 24.dp, 24.dp, 24f, 24f)
         .path(fill = SolidColor(Color.White)) {
@@ -562,6 +673,34 @@ private val ReelCamIcon: ImageVector by lazy {
             verticalLineTo(13.5f)
             lineTo(21f, 17.5f)
             verticalLineTo(6.5f)
+            close()
+        }.build()
+}
+
+private val PauseIcon: ImageVector by lazy {
+    ImageVector
+        .Builder("Pause", 24.dp, 24.dp, 24f, 24f)
+        .path(fill = SolidColor(Color.White)) {
+            moveTo(6f, 5f)
+            horizontalLineTo(10f)
+            verticalLineTo(19f)
+            horizontalLineTo(6f)
+            close()
+            moveTo(14f, 5f)
+            horizontalLineTo(18f)
+            verticalLineTo(19f)
+            horizontalLineTo(14f)
+            close()
+        }.build()
+}
+
+private val PlayIcon: ImageVector by lazy {
+    ImageVector
+        .Builder("Play", 24.dp, 24.dp, 24f, 24f)
+        .path(fill = SolidColor(Color.White)) {
+            moveTo(8f, 5f)
+            verticalLineTo(19f)
+            lineTo(19f, 12f)
             close()
         }.build()
 }
