@@ -59,6 +59,27 @@ class ReelCanvasRenderer {
         lastSongId = null
     }
 
+    fun renderPreviewBitmap(
+        template: ReelTemplate,
+        song: ReelSongData,
+        positionMs: Long,
+        width: Int = 216,
+        height: Int = 384,
+    ): Bitmap {
+        reset()
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawFrame(
+            canvas = canvas,
+            template = template,
+            song = song,
+            positionMs = positionMs,
+            elapsedSec = 1.6f,
+            amplitude = 0.65f,
+        )
+        return bmp
+    }
+
     fun drawFrame(
         canvas: Canvas,
         template: ReelTemplate,
@@ -80,7 +101,7 @@ class ReelCanvasRenderer {
             smoothActiveIndex = targetIndex.toFloat()
             lastSongId = song.id
         } else {
-            smoothActiveIndex += (targetIndex - smoothActiveIndex) * 0.18f
+            smoothActiveIndex += (targetIndex - smoothActiveIndex) * 0.24f
         }
 
         val progress =
@@ -536,7 +557,7 @@ class ReelCanvasRenderer {
         canvas.clipRect(0f, clipTop, VIDEO_WIDTH.toFloat(), clipBottom)
 
         val anchorIdx = smoothActiveIndex.toInt().coerceIn(0, lyrics.lastIndex)
-        val lineSpacing = 152f
+        val lineSpacing = 158f
         val startIdx = (anchorIdx - 4).coerceAtLeast(0)
         val endIdx = (anchorIdx + 5).coerceAtMost(lyrics.lastIndex)
 
@@ -572,7 +593,10 @@ class ReelCanvasRenderer {
                     .setEllipsize(TextUtils.TruncateAt.END)
                     .build()
 
+            val popScale = 1f + 0.05f * closeness
             canvas.save()
+            val pivotX = if (alignment == Layout.Alignment.ALIGN_CENTER) left + maxWidth / 2f else left
+            canvas.scale(popScale, popScale, pivotX, y)
             canvas.translate(left, y - layout.height / 2f)
             layout.draw(canvas)
             canvas.restore()
