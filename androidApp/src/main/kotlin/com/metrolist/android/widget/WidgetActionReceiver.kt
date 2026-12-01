@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.ContextCompat
 import com.metrolist.android.App
 import com.metrolist.android.playback.MusicService
 import com.metrolist.android.playback.PlayerConnection
@@ -81,7 +82,16 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 val connection = GlobalContext.get().get<PlayerConnection>()
                 when (serviceAction) {
                     MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
-                        connection.togglePlayPauseFromWidget()
+                        if (!MusicService.isRunning) {
+                            ContextCompat.startForegroundService(
+                                context,
+                                Intent(context, MusicService::class.java)
+                                    .setAction(MusicWidgetReceiver.ACTION_PLAY_PAUSE)
+                                    .putExtra(EXTRA_WIDGET_COMMAND_TOKEN, WIDGET_COMMAND_TOKEN),
+                            )
+                        } else {
+                            connection.togglePlayPauseFromWidget()
+                        }
                     }
 
                     MusicWidgetReceiver.ACTION_NEXT -> {
