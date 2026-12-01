@@ -10,6 +10,10 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
+import android.graphics.LinearGradient
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -68,6 +72,7 @@ class MetrolistWidgetManager(
     internal val hasProgressWidgets = progressDemand.asStateFlow()
     private var publishedPlayback: Pair<String?, Long>? = null
     private val progressBuckets = mutableMapOf<Int, Long>()
+    private var auraBarProgressBucket: Long = -1L
     private val musicWidgetViews = mutableMapOf<Int, MusicWidgetRemoteViews>()
 
     @Volatile
@@ -88,7 +93,8 @@ class MetrolistWidgetManager(
     internal fun refreshProgressDemand() {
         val manager = AppWidgetManager.getInstance(context)
         val music = manager.getAppWidgetIds(ComponentName(context, MusicWidgetReceiver::class.java))
-        val playlists = manager.getAppWidgetIds(ComponentName(context, PlaylistWidgetReceiver::class.java))
+        val playlists = manager.getAppWidgetIds(ComponentName(context, PlaylistWidgetReceiver::class.java)
+        val auraBars = manager.getAppWidgetIds(ComponentName(context, AuraBarWidgetReceiver::class.java)))
         progressDemand.value = music.any { id ->
             val options = manager.getAppWidgetOptions(id)
             widgetSizes(options).any { (width, height) ->
@@ -97,7 +103,7 @@ class MetrolistWidgetManager(
         } ||
             playlists.any { id ->
                 manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= PLAYLIST_WIDGET_COMPACT_MAX_WIDTH_DP
-            }
+            } || auraBars.isNotEmpty()
     }
 
     internal suspend fun updateProgress(
@@ -124,6 +130,31 @@ class MetrolistWidgetManager(
             }
         }
         playlistWidgetManager.updateProgress(duration, position)
+        val auraBarIds = manager.getAppWidgetIds(ComponentName(context, AuraBarWidgetReceiver::class.java))
+        val auraBucket = position.coerceAtLeast(0L) / 3000L
+        if (auraBarIds.isNotEmpty() && duration > 0 && auraBucket != auraBarProgressBucket) {
+            val state = lastWidgetState
+            val albumArt = getCachedAlbumArt(state.artworkUri)
+            val schemes = resolveSchemesForArtwork(albumArt)
+            auraBarIds.forEach { id ->
+                safeUpdateAppWidget(
+                    manager,
+                    id,
+                    createAuraBarRemoteViewsForSize(
+                        options = manager.getAppWidgetOptions(id),
+                        title = state.title,
+                        artist = state.artist,
+                        albumArt = albumArt,
+                        isLiked = state.isLiked,
+                        duration = duration,
+                        currentPosition = position,
+                        controls = lastControls,
+                        schemes = schemes,
+                    ),
+                )
+            }
+            auraBarProgressBucket = auraBucket
+        }
         refreshProgressDemand()
     }
 
@@ -227,6 +258,7 @@ class MetrolistWidgetManager(
                     }
                 }
                 if (auraBarWidgetIds.isNotEmpty()) {
+            auraBarProgressBucket = currentPosition.coerceAtLeast(0L) / 3000L
                     auraBarWidgetIds.forEach { widgetId ->
                         safeUpdateAppWidget(
                             appWidgetManager,
@@ -237,6 +269,8 @@ class MetrolistWidgetManager(
                                 artist = artist,
                                 albumArt = albumArt,
                                 isLiked = isLiked,
+                        duration = duration,
+                        currentPosition = currentPosition,
                                 controls = controls,
                                 schemes = schemes,
                             ),
@@ -841,12 +875,14 @@ class MetrolistWidgetManager(
         return views
     }
 
-    private fun createAuraBarRemoteViewsForSize(
+        private fun createAuraBarRemoteViewsForSize(
         options: Bundle,
         title: String,
         artist: String,
         albumArt: Bitmap?,
         isLiked: Boolean,
+        duration: Long = 0L,
+        currentPosition: Long = 0L,
         controls: WidgetControls,
         schemes: WidgetColorSchemes,
     ): RemoteViews =
@@ -860,6 +896,8 @@ class MetrolistWidgetManager(
                 artist = artist,
                 albumArt = albumArt,
                 isLiked = isLiked,
+                duration = duration,
+                currentPosition = currentPosition,
                 controls = controls,
                 schemes = schemes,
             ).apply {
@@ -884,6 +922,8 @@ class MetrolistWidgetManager(
         artist: String,
         albumArt: Bitmap?,
         isLiked: Boolean,
+        duration: Long = 0L,
+        currentPosition: Long = 0L,
         controls: WidgetControls,
         schemes: WidgetColorSchemes,
     ): RemoteViews {
@@ -893,10 +933,12 @@ class MetrolistWidgetManager(
         val playPauseLabel = if (playbackRequested) R.string.pause else R.string.play
 
         val bgColor = if (schemes.dark.surface == Color.Black) Color(0xFF1E1E1E) else schemes.dark.primaryContainer
-        views.setInt(R.id.widget_surface_background, "setColorFilter", bgColor.toArgb())
+        val bgArgb = bgColor.toArgb()
+        views.setInt(R.id.widget_surface_background, "setColorFilter", bgArgb)
 
         views.setViewVisibility(R.id.widget_aura_album_art, if (showArtwork) View.VISIBLE else View.GONE)
-        views.setImageViewBitmap(R.id.widget_aura_album_art, albumArt ?: appIconBitmap())
+        val blendedArt = createBlendedAuraArtwork(albumArt ?: appIconBitmap(), bgArgb)
+        views.setImageViewBitmap(R.id.widget_aura_album_art, blendedArt)
 
         val titleText =
             if (artist.isNotBlank() && title != context.getString(R.string.not_playing)) {
@@ -923,6 +965,16 @@ class MetrolistWidgetManager(
             R.id.widget_play_pause,
             if (playbackRequested) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
         )
+        views.setInt(
+            R.id.widget_play_background,
+            "setColorFilter",
+            if (playbackRequested) AndroidColor.argb(66, 255, 255, 255) else AndroidColor.argb(28, 255, 255, 255),
+        )
+        views.setViewVisibility(
+            R.id.widget_like_background,
+            if (isLiked) View.VISIBLE else View.INVISIBLE,
+        )
+        views.setInt(R.id.widget_like_background, "setColorFilter", AndroidColor.argb(64, 255, 77, 109))
         views.setImageViewResource(
             R.id.widget_like_button,
             if (isLiked) R.drawable.ic_widget_heart_nav else R.drawable.ic_widget_heart_outline_nav,
@@ -936,6 +988,28 @@ class MetrolistWidgetManager(
             "setColorFilter",
             if (isLiked) AndroidColor.parseColor("#FF4D6D") else AndroidColor.WHITE,
         )
+
+        if (duration > 0) {
+            val progress = ((currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f) * 1000f).toInt()
+            views.setViewVisibility(R.id.widget_aura_progress, View.VISIBLE)
+            views.setProgressBar(R.id.widget_aura_progress, 1000, progress, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setColorStateList(
+                    R.id.widget_aura_progress,
+                    "setProgressTintList",
+                    ColorStateList.valueOf(AndroidColor.WHITE),
+                    ColorStateList.valueOf(AndroidColor.WHITE),
+                )
+                views.setColorStateList(
+                    R.id.widget_aura_progress,
+                    "setProgressBackgroundTintList",
+                    ColorStateList.valueOf(AndroidColor.argb(64, 255, 255, 255)),
+                    ColorStateList.valueOf(AndroidColor.argb(64, 255, 255, 255)),
+                )
+            }
+        } else {
+            views.setViewVisibility(R.id.widget_aura_progress, View.GONE)
+        }
 
         views.setContentDescription(R.id.widget_prev_container, context.getString(R.string.previous))
         views.setBoolean(R.id.widget_prev_container, "setEnabled", controls.canPrevious)
@@ -976,6 +1050,41 @@ class MetrolistWidgetManager(
         views.setOnClickPendingIntent(R.id.widget_aura_album_art, getOpenAppIntent())
         views.setOnClickPendingIntent(android.R.id.background, getOpenAppIntent())
         return views
+    }
+
+    private fun createBlendedAuraArtwork(
+        source: Bitmap,
+        fadeColor: Int,
+    ): Bitmap {
+        val size = 180
+        val output = createBitmap(size, size)
+        val canvas = Canvas(output)
+        val srcSize = minOf(source.width, source.height)
+        val srcLeft = (source.width - srcSize) / 2
+        val srcTop = (source.height - srcSize) / 2
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(
+            source,
+            Rect(srcLeft, srcTop, srcLeft + srcSize, srcTop + srcSize),
+            Rect(0, 0, size, size),
+            paint,
+        )
+        val fadeStart = size * 0.72f
+        val fadePaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader =
+                    LinearGradient(
+                        fadeStart,
+                        0f,
+                        size.toFloat(),
+                        0f,
+                        AndroidColor.TRANSPARENT,
+                        fadeColor,
+                        Shader.TileMode.CLAMP,
+                    )
+            }
+        canvas.drawRect(fadeStart, 0f, size.toFloat(), size.toFloat(), fadePaint)
+        return output
     }
 
     private fun createTurntableRemoteViewsForSize(
