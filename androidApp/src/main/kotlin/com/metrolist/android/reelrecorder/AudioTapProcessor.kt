@@ -25,6 +25,7 @@ data class TapAudioFormat(
 @OptIn(UnstableApi::class)
 class AudioTapProcessor private constructor() : BaseAudioProcessor() {
     private val recording = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
     private val pcmQueue = ArrayBlockingQueue<ByteArray>(192)
 
     @Volatile
@@ -41,6 +42,7 @@ class AudioTapProcessor private constructor() : BaseAudioProcessor() {
 
     fun startCapture(): TapAudioFormat {
         pcmQueue.clear()
+        paused.set(false)
         recording.set(true)
         return TapAudioFormat(
             sampleRateHz = sampleRateHz.coerceIn(8_000, 96_000),
@@ -48,8 +50,16 @@ class AudioTapProcessor private constructor() : BaseAudioProcessor() {
         )
     }
 
+    fun setPaused(isPaused: Boolean) {
+        paused.set(isPaused)
+        if (isPaused) {
+            pcmQueue.clear()
+        }
+    }
+
     fun stopCapture() {
         recording.set(false)
+        paused.set(false)
         pcmQueue.clear()
     }
 
@@ -75,7 +85,7 @@ class AudioTapProcessor private constructor() : BaseAudioProcessor() {
         val startPos = inputBuffer.position()
         val limit = inputBuffer.limit()
 
-        if (recording.get()) {
+        if (recording.get() && !paused.get()) {
             val copy = ByteArray(remaining)
             val dup = inputBuffer.duplicate()
             dup.get(copy)
