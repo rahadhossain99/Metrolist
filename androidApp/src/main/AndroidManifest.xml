@@ -536,6 +536,19 @@
         </receiver>
 
         <receiver
+            android:name="com.metrolist.android.widget.AuraBarWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_aura_bar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/aura_bar_widget_info" />
+        </receiver>
+
+        <receiver
             android:name="com.metrolist.android.widget.PlaylistWidgetReceiver"
             android:exported="true"
             android:label="@string/playlists">
