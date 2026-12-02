@@ -54,6 +54,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -210,9 +221,33 @@ fun AboutScreen(
                 onLogoClick = ::handleLogoClick,
             )
 
+                val nameShimmerTransition = rememberInfiniteTransition(label = "rahatNameShimmer")
+            val shimmerOffset by nameShimmerTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 600f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(durationMillis = 2600, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "shimmerOffset",
+            )
+            val animatedNameBrush =
+                Brush.linearGradient(
+                    colors =
+                        listOf(
+                            colorScheme.primary,
+                            colorScheme.tertiary,
+                            colorScheme.secondary,
+                            colorScheme.primary,
+                        ),
+                    start = Offset(shimmerOffset - 220f, 0f),
+                    end = Offset(shimmerOffset + 220f, 120f),
+                )
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors =
                     CardDefaults.cardColors(
                         containerColor = colorScheme.surfaceContainerHigh,
@@ -221,23 +256,79 @@ fun AboutScreen(
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Rahat Hossain",
+                            style =
+                                MaterialTheme.typography.headlineSmall.copy(
+                                    brush = animatedNameBrush,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
+                            textAlign = TextAlign.Center,
+                        )
+                        IconButton(
+                            onClick = { openCommunityLink("mailto:rahadhossain991@gmail.com") },
+                            colors =
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = colorScheme.primaryContainer,
+                                    contentColor = colorScheme.onPrimaryContainer,
+                                ),
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector =
+                                    ImageVector
+                                        .Builder("EmailIcon", 24.dp, 24.dp, 24f, 24f)
+                                        .path(fill = SolidColor(Color.White)) {
+                                            moveTo(20f, 4f)
+                                            horizontalLineTo(4f)
+                                            curveTo(2.9f, 4f, 2f, 4.9f, 2f, 6f)
+                                            verticalLineTo(18f)
+                                            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
+                                            horizontalLineTo(20f)
+                                            curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f)
+                                            verticalLineTo(6f)
+                                            curveTo(22f, 4.9f, 21.1f, 4f, 20f, 4f)
+                                            close()
+                                            moveTo(20f, 8f)
+                                            lineTo(12f, 13f)
+                                            lineTo(4f, 8f)
+                                            verticalLineTo(6f)
+                                            lineTo(12f, 11f)
+                                            lineTo(20f, 6f)
+                                            verticalLineTo(8f)
+                                            close()
+                                        }.build(),
+                                contentDescription = "Email Rahat Hossain",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = "রাহাত হোসেন",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        text = "rahadhossain991@gmail.com",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = colorScheme.primary,
                         textAlign = TextAlign.Center,
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { openCommunityLink("mailto:rahadhossain991@gmail.com") }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                     Text(
                         text = "Aura Music • Custom Material 3 Build",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                 }
             }
+    
 
 
             Text(
