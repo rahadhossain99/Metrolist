@@ -5,6 +5,10 @@
 
 package com.metrolist.android.reelrecorder
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -168,6 +172,7 @@ class ReelVideoRecorder(
                 resolver.update(uri, done, null, null)
             }
             _state.value = ReelRecorderState.Saved(uri = uri, file = file, durationMs = durationMs)
+                        showSavedNotification(uri = uri, songTitle = songTitle, durationMs = durationMs)
             uri
         }.onFailure {
             Timber.e(it, "Failed to save reel to gallery")
@@ -188,6 +193,55 @@ class ReelVideoRecorder(
         context.startActivity(chooser)
     }
 
+    private fun showSavedNotification(
+        uri: Uri,
+        songTitle: String,
+        durationMs: Long,
+    ) {
+        runCatching {
+            val channelId = "aura_reel_exports"
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel =
+                    NotificationChannel(
+                        channelId,
+                        "Lyric Reel Exports",
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    ).apply {
+                        description = "Notifications when Lyric Reel videos are saved to gallery"
+                    }
+                manager.createNotificationChannel(channel)
+            }
+            val viewIntent =
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "video/mp4")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            val pendingIntent =
+                PendingIntent.getActivity(
+                    context,
+                    (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
+                    viewIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
+            val durText = "%02d:%02d".format(totalSec / 60L, totalSec % 60L)
+            val notification =
+                NotificationCompat
+                    .Builder(context, channelId)
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Lyric Reel Saved")
+                    .setContentText("$songTitle ($durText) • Tap to view in Gallery")
+                    .setContentIntent(pendingIntent)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .build()
+            manager.notify(7741, notification)
+        }.onFailure {
+            Timber.w(it, "Could not show reel saved notification")
+        }
+    }
+    
     private fun discardTempFile() {
         currentClipFile?.let { file ->
             runCatching { if (file.exists()) file.delete() }
