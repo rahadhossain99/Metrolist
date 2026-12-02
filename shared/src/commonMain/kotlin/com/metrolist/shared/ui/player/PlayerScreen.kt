@@ -2101,6 +2101,8 @@ fun PlayerScreen(
                                                 onButtonColor = vintageOnButtonColor(textBackgroundColor),
                                             )
                                         } else {
+                                            val songDownloader = LocalPlayerPlatform.current.rememberSongDownloader()
+                                            val downloadedSongIds = LocalPlayerPlatform.current.downloadedSongIds()
                                             PlayerActionRow(
                                                 isLyricsVisible = uiState.isLyricsVisible,
                                                 isLyricsExpanded = uiState.isLyricsExpanded,
@@ -2128,6 +2130,13 @@ fun PlayerScreen(
                                                     Logger.d("Haptics", "Trigger PlayerScreen alt share click")
                                                     hapticManager.perform(HapticEvent.PRESS)
                                                     copyDisplayedSongLink()
+                                                },
+                                                isDownloaded = currentSong?.id in downloadedSongIds,
+                                                onDownloadClick = {
+                                                    currentSong?.let { song ->
+                                                        hapticManager.perform(HapticEvent.PRESS)
+                                                        songDownloader(listOf(song.toSongItem()))
+                                                    }
                                                 },
                                             )
                                         }
