@@ -54,7 +54,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:includeFontPadding="false"
+                    android:includeFontPadding="true"
                     android:maxLines="1"
                     android:paddingStart="2dp"
                     android:paddingEnd="2dp"
@@ -69,6 +69,8 @@
                     android:layout_weight="1"
                     android:gravity="center_vertical"
                     android:layoutDirection="ltr"
+            android:clipChildren="false"
+            android:clipToPadding="false"
                     android:orientation="horizontal">
 
                     <FrameLayout
@@ -76,7 +78,7 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:background="@drawable/widget_aura_ripple"
                         android:clickable="true"
                         android:contentDescription="@string/previous"
                         android:focusable="true">
@@ -96,7 +98,7 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:background="@drawable/widget_aura_ripple"
                         android:clickable="true"
                         android:contentDescription="@string/play"
                         android:focusable="true">
@@ -126,7 +128,7 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:background="@drawable/widget_aura_ripple"
                         android:clickable="true"
                         android:contentDescription="@string/next"
                         android:focusable="true">
@@ -146,7 +148,7 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:background="@drawable/widget_aura_ripple"
                         android:clickable="true"
                         android:contentDescription="@string/action_like"
                         android:focusable="true">
