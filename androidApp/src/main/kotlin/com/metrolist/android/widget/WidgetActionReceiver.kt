@@ -89,6 +89,10 @@ class WidgetActionReceiver : BroadcastReceiver() {
                                     .setAction(MusicWidgetReceiver.ACTION_PLAY_PAUSE)
                                     .putExtra(EXTRA_WIDGET_COMMAND_TOKEN, WIDGET_COMMAND_TOKEN),
                             )
+                            connection.awaitConnected()
+                            if (!connection.isPlaying.value) {
+                                connection.togglePlayPauseFromWidget()
+                            }
                         } else {
                             connection.togglePlayPauseFromWidget()
                         }
