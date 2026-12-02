@@ -272,7 +272,7 @@ fun AboutScreen(
                             textAlign = TextAlign.Center,
                         )
                         IconButton(
-                            onClick = { openCommunityLink("mailto:rahadhossain991@gmail.com") },
+                            onClick = { runCatching { uriHandler.openUri("mailto:rahadhossain991@gmail.com") } },
                             colors =
                                 IconButtonDefaults.filledTonalIconButtonColors(
                                     containerColor = colorScheme.primaryContainer,
@@ -317,7 +317,7 @@ fun AboutScreen(
                         modifier =
                             Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { openCommunityLink("mailto:rahadhossain991@gmail.com") }
+                                .clickable { runCatching { uriHandler.openUri("mailto:rahadhossain991@gmail.com") } }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                     Text(
