@@ -55,6 +55,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -103,6 +104,7 @@ import androidx.compose.ui.zIndex
 import com.metrolist.shared.api.lyrics.LyricsUtils
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.action_download
 import com.metrolist.shared.generated.resources.action_like
 import com.metrolist.shared.generated.resources.album_art
 import com.metrolist.shared.generated.resources.cast
@@ -1681,6 +1683,8 @@ internal fun PlayerActionRow(
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier,
     onAltShareClick: (() -> Unit)? = null,
+    isDownloaded: Boolean = false,
+    onDownloadClick: (() -> Unit)? = null,
 ) {
     if (isLyricsVisible) {
         val colors =
@@ -1785,16 +1789,48 @@ internal fun PlayerActionRow(
             )
         }
     } else {
-        PlayerLikeShareButtons(
-            isLiked = isLiked,
-            onLikeClick = onLikeClick,
-            onShareClick = onShareClick,
-            onAltShareClick = onAltShareClick,
-            groupHeight = 40.dp,
-            buttonWidth = 48.dp,
-            iconSize = 20.dp,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = modifier,
-        )
+        ) {
+            if (onDownloadClick != null) {
+                FilledTonalIconButton(
+                    onClick = onDownloadClick,
+                    colors =
+                        IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor =
+                                if (isDownloaded) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                            contentColor =
+                                if (isDownloaded) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                        ),
+                    modifier = Modifier.size(40.dp).playerControlBlend(),
+                ) {
+                    Icon(
+                        imageVector = MetrolistIcons.Outlined.Download,
+                        contentDescription = stringResource(Res.string.action_download),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            PlayerLikeShareButtons(
+                isLiked = isLiked,
+                onLikeClick = onLikeClick,
+                onShareClick = onShareClick,
+                onAltShareClick = onAltShareClick,
+                groupHeight = 40.dp,
+                buttonWidth = 48.dp,
+                iconSize = 20.dp,
+            )
+        }
     }
 }
 
