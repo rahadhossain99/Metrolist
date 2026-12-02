@@ -932,8 +932,8 @@ class MetrolistWidgetManager(
         val playbackRequested = controls.playbackRequested
         val playPauseLabel = if (playbackRequested) R.string.pause else R.string.play
 
-        val bgColor = if (schemes.dark.surface == Color.Black) Color(0xFF1E1E1E) else schemes.dark.primaryContainer
-        val bgArgb = bgColor.toArgb()
+        val bgArgb = resolveAuraBarBackgroundColor(albumArt, schemes)
+        
         views.setInt(R.id.widget_surface_background, "setColorFilter", bgArgb)
 
         views.setViewVisibility(R.id.widget_aura_album_art, if (showArtwork) View.VISIBLE else View.GONE)
@@ -1050,6 +1050,22 @@ class MetrolistWidgetManager(
         views.setOnClickPendingIntent(R.id.widget_aura_album_art, getOpenAppIntent())
         views.setOnClickPendingIntent(android.R.id.background, getOpenAppIntent())
         return views
+    }
+    private fun resolveAuraBarBackgroundColor(
+        albumArt: Bitmap?,
+        schemes: WidgetColorSchemes,
+    ): Int {
+        val rawColor =
+            albumArt?.extractThemeColor()?.toArgb()
+                ?: cachedArtworkSeed?.toArgb()
+                ?: schemes.dark.primaryContainer.toArgb()
+        val hsv = FloatArray(3)
+        AndroidColor.colorToHSV(rawColor, hsv)
+        val hue = hsv[0]
+        val maxValue = if (hue in 40f..170f) 0.36f else 0.42f
+        hsv[1] = hsv[1].coerceAtMost(0.62f)
+        hsv[2] = hsv[2].coerceIn(0.22f, maxValue)
+        return AndroidColor.HSVToColor(hsv)
     }
 
     private fun createBlendedAuraArtwork(
